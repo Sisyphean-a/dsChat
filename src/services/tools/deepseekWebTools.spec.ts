@@ -77,10 +77,12 @@ describe('DeepSeek web tools', () => {
   it('migrates old settings as disabled and preserves Tavily when disabled', () => {
     const settings = buildDefaultSettings()
     delete settings.toolSettings.builtinTools.deepseekWeb
-    expect(normalizeSettings(settings).toolSettings.builtinTools.deepseekWeb).toEqual({ enabled: false })
     settings.toolSettings.enabled = true
+    settings.toolSettings.builtinTools.tavilySearch.enabled = true
     settings.toolSettings.builtinTools.tavilySearch.apiKey = 'tvly-key'
-    expect(getTurnTools(settings.toolSettings, []).map(t => t.definition.function.name)).toEqual(['get_current_time', 'tavily_search'])
+    const migrated = normalizeSettings(settings).toolSettings
+    expect(migrated.builtinTools.deepseekWeb).toEqual({ enabled: false })
+    expect(getTurnTools(migrated, []).map(t => t.definition.function.name)).toEqual(['get_current_time', 'tavily_search'])
     expect(getTurnTools({ ...context().settings, enabled: false }, [])).toEqual([])
     expect(() => getTurnTools({ ...context().settings, deepseekApiKey: '' }, [])).toThrow('DeepSeek')
   })

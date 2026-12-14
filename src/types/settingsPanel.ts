@@ -1,3 +1,4 @@
+import type { QuickEntries, Task } from '../constants/quickTasks'
 import type {
   AddableProviderId,
   CustomToolSettings,
@@ -15,6 +16,7 @@ export type CustomToolEditableField = Exclude<keyof CustomToolSettings, 'id'>
 export type SettingsSectionId = 'general' | 'conversation' | 'providers' | 'tools' | 'statistics' | 'memory'
 
 export type SettingsEdit =
+  | { domain: 'general'; field: 'quickEntries'; location: keyof QuickEntries; task: Task; enabled: boolean }
   | { domain: 'general'; field: 'fontSize'; value: FontSizeMode }
   | { domain: 'general'; field: 'theme'; value: ThemeMode }
   | { domain: 'general'; field: 'utoolsUploadMode'; value: UtoolsUploadMode }

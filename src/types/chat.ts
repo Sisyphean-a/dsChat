@@ -1,3 +1,5 @@
+import type { QuickEntries } from '../constants/quickTasks'
+
 export type ChatRole = 'user' | 'assistant' | 'system'
 export type MessageStatus = 'done' | 'streaming' | 'error' | 'interrupted'
 export type FontSizeMode = 'medium' | 'large' | 'x-large'
@@ -160,6 +162,7 @@ export interface ToolSettings {
 }
 
 export interface SettingsDoc extends BaseDoc {
+  quickEntries?: QuickEntries
   type: 'settings'
   activeConfigId: string
   deepseek: ProviderSettings
@@ -191,6 +194,7 @@ export interface ConversationDoc extends BaseDoc {
 }
 
 export interface SettingsForm {
+  quickEntries: QuickEntries
   activeConfigId: string
   deepseek: ProviderSettings
   customModels: AddedModelConfig[]

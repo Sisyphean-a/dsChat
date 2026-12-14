@@ -62,6 +62,39 @@ describe('useChatApp', () => {
     expect(reopened.usageStatistics.value?.tools).toEqual({ deepseek_search: 1 })
   })
 
+  it('synchronizes only the selected uTools commands and rejects stale shortcut events', async () => {
+    const commands = new Set(['unrelated'])
+    let enter!: (payload: PluginEnterPayload) => Promise<void>
+    vi.mocked(hasUtools).mockReturnValue(true)
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('window', { utools: {
+      onPluginEnter: (callback: typeof enter) => { enter = callback },
+      onPluginOut: vi.fn(),
+      getFeatures: () => [...commands].map(code => ({ code })),
+      setFeature: ({ code, explain }: { code: string; explain?: string }) => {
+        if (!explain?.trim()) throw new Error('feature explain empty')
+        commands.add(code)
+      },
+      removeFeature: (code: string) => commands.delete(code),
+    } })
+    const app = useChatApp()
+    await app.initialize()
+    expect(app.lastError.value).toBeNull()
+    expect(commands.has('quick-translate')).toBe(true)
+    app.applySettingsEdit({ domain: 'general', field: 'quickEntries', location: 'utools', task: 'quick-translate', enabled: false })
+    await app.saveSettings()
+    expect(commands.has('quick-translate')).toBe(false)
+    expect(commands.has('unrelated')).toBe(true)
+    expect(app.settings.value.quickEntries.home).toContain('quick-translate')
+    await enter({ code: 'quick-translate', payload: 'Hello', type: 'over' })
+    expect(app.quick.active).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+    app.applySettingsEdit({ domain: 'general', field: 'quickEntries', location: 'utools', task: 'quick-translate', enabled: true })
+    await app.saveSettings()
+    expect(commands.has('quick-translate')).toBe(true)
+  })
+
   it('keeps quick selection isolated until transfer and does not submit the translation twice', async () => {
     let enter!: (payload: PluginEnterPayload) => Promise<void>
     vi.mocked(hasUtools).mockReturnValue(true)

@@ -37,6 +37,7 @@ src/
 - 主界面是嵌入 uTools 的小窗工作区；视觉调整以紧凑、专注和快速提问为准，不按独立全屏网页或营销页扩张内容与留白。
 - uTools 的划词入口 `ask-ds` 使用 `over` 命令；进入参数中的选中文本只会填入草稿第二行起的三反引号代码块，首行留给用户补充问题，光标定位在首行，绝不自动发送。
 - 正式对话与快捷面板复用 `modelSelection.ts` 和 Provider 流。正式回合由 `chatAppReplyLifecycle.ts` 记录来源，`chatAppTurnPlan.ts` 按目标模型筛选上下文；切换与确认规则见[会话与持久化](../../requirements/CONTEXT.md#会话与持久化)。
+- `plugin.json` 仅声明静态主入口和“问问 ds”。`services/quickFeatures.ts` 在首次打开插件及保存设置后按 `quickEntries.utools` 增删动态功能；静态声明的入口无法通过 `removeFeature` 移除。
 - `useQuickTask.ts` 处理 `quick-translate`、`quick-polish`、`quick-summary`、`quick-explain` 的临时输入、流式结果和中止。快捷任务不走自动标题、工具或记忆链路；显式转入时才复用会话持久化，不重复请求。
 - 普通对话由首个用户消息创建会话；标题先使用默认值，随后由独立的非流式请求异步更新。
 - `useMessageListAutoScroll.ts` 用显式状态机处理用户上滚后的自动滚动锁定；不要在组件中临时滚动到底部。

@@ -108,13 +108,14 @@ function normalizeBuiltinToolSettings(
   const builtinTavilyApiKey = toolSettings?.builtinTools?.tavilySearch?.apiKey?.trim() ?? ''
   const builtinTavilyBaseUrl = normalizeTavilySearchBaseUrl(toolSettings?.builtinTools?.tavilySearch?.baseUrl)
   const normalizedLegacyTavilyApiKey = legacyTavilyApiKey?.trim() ?? ''
+  const deepseekWeb = toolSettings?.builtinTools?.deepseekWeb?.enabled ?? false
   return {
-    deepseekWeb: { enabled: toolSettings?.builtinTools?.deepseekWeb?.enabled ?? false },
+    deepseekWeb: { enabled: deepseekWeb },
     currentTime: {
       enabled: toolSettings?.builtinTools?.currentTime?.enabled ?? true,
     },
     tavilySearch: {
-      enabled: toolSettings?.builtinTools?.tavilySearch?.enabled ?? true,
+      enabled: !deepseekWeb && (toolSettings?.builtinTools?.tavilySearch?.enabled ?? true),
       apiKey: builtinTavilyApiKey || normalizedLegacyTavilyApiKey,
       baseUrl: builtinTavilyBaseUrl,
     },

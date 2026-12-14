@@ -214,6 +214,11 @@
   gap: 10px;
 }
 
+.builtin-tool-row > .switch-row {
+  flex: none;
+  white-space: nowrap;
+}
+
 .builtin-tool-meta {
   min-width: 0;
   margin: 0;

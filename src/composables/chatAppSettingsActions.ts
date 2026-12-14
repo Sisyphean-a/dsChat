@@ -322,18 +322,13 @@ export function createChatAppSettingsActions(
   }
 
   function updateBuiltinToolEnabled(tool: BuiltinToolField, enabled: boolean): void {
-    settings.value = {
-      ...settings.value,
-      toolSettings: {
-        ...settings.value.toolSettings,
-        builtinTools: {
-          ...settings.value.toolSettings.builtinTools,
-          [tool]: {
-            ...settings.value.toolSettings.builtinTools[tool],
-            enabled,
-          },
-        },
-      },
+    const builtin = settings.value.toolSettings.builtinTools
+    if (tool === 'deepseekWeb') {
+      builtin.deepseekWeb = { enabled }
+      if (enabled) builtin.tavilySearch.enabled = false
+    } else {
+      builtin[tool].enabled = enabled
+      if (tool === 'tavilySearch' && enabled) builtin.deepseekWeb = { enabled: false }
     }
   }
 
@@ -420,6 +415,13 @@ export function createChatAppSettingsActions(
   function applySettingsEdit(edit: SettingsEdit): void {
     switch (edit.domain) {
       case 'general':
+        if (edit.field === 'quickEntries') {
+          const entries = settings.value.quickEntries
+          const next = new Set(entries[edit.location])
+          if (edit.enabled) next.add(edit.task)
+          else next.delete(edit.task)
+          entries[edit.location] = [...next]
+        }
         if (edit.field === 'fontSize') updateFontSize(edit.value)
         if (edit.field === 'theme') updateTheme(edit.value)
         if (edit.field === 'utoolsUploadMode') updateUtoolsUploadMode(edit.value)

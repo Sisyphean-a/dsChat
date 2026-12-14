@@ -17,6 +17,7 @@ import {
   DEFAULT_QWEN_IMAGE_BASE_URL,
   DEFAULT_QWEN_IMAGE_MODEL,
 } from './tools'
+import { normalizeQuickEntries } from './quickTasks'
 import { DEFAULT_MEMORY_SETTINGS } from './memory'
 import { getDefaultThinkingLevel } from './thinking'
 import { getDefaultProviderCapabilities } from './providerCapabilities'
@@ -49,7 +50,7 @@ const DEFAULT_TOOL_SETTINGS: ToolSettings = {
       enabled: true,
     },
     tavilySearch: {
-      enabled: true,
+      enabled: false,
       apiKey: '',
       baseUrl: DEFAULT_TAVILY_SEARCH_BASE_URL,
     },
@@ -156,6 +157,7 @@ export function buildDefaultSettings(): SettingsForm {
     deepseek: buildDefaultProviderSettings('deepseek'),
     fontSize: FONT_SIZE_DEFAULT,
     memory: structuredClone(DEFAULT_MEMORY_SETTINGS),
+    quickEntries: normalizeQuickEntries(),
     systemPrompt: '',
     toolSettings: structuredClone(DEFAULT_TOOL_SETTINGS),
     theme: THEME_DEFAULT,

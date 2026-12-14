@@ -27,6 +27,9 @@ export interface PluginEnterPayload {
 
 export interface UtoolsApi {
   db: UtoolsDb
+  getFeatures?(): { code: string }[]
+  setFeature?(feature: { code: string; explain: string; description: string; cmds: (string | { type: 'over'; label: string })[] }): void
+  removeFeature?(code: string): boolean
   onPluginEnter(callback: (payload: PluginEnterPayload) => void): void
   onPluginOut(callback: (isKill: boolean) => void): void
   showMainWindow?(): void

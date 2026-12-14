@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { tasks, taskCodes } from '../constants/quickTasks'
 import ModelPicker from './ModelPicker.vue'
 import { UTOOLS_UPLOAD_MODE_OPTIONS } from '../constants/storage'
 import type {
@@ -21,6 +22,7 @@ const emit = defineEmits<{
   edit: [edit: SettingsEdit]
 }>()
 
+const locations = ['home', 'utools'] as const
 const themeCards: Array<{ label: string; value: ThemeMode }> = [
   { label: '浅色', value: 'light' },
   { label: '夜色', value: 'dark' },
@@ -113,5 +115,34 @@ const uploadModePickerOptions = computed<ModelConfigOption[]>(() => {
         <p v-if="props.isBrowserMode" class="hint-row">浏览器预览模式仅使用本地存储。</p>
       </article>
     </div>
+    <article class="setting-card">
+      <div class="setting-card-head">
+        <div>
+          <h4>快捷入口</h4>
+          <p>分别选择对话首页和 uTools 面板中的入口。隐藏入口不影响快捷面板内切换任务。</p>
+        </div>
+      </div>
+      <div class="quick-grid">
+        <span>任务</span><span>对话首页</span><span>uTools 面板</span>
+        <template v-for="task in taskCodes" :key="task">
+          <strong>AI {{ tasks[task] }}</strong>
+          <label v-for="location in locations" :key="location">
+            <input type="checkbox" :disabled="saving"
+              :aria-label="(location === 'home' ? '对话首页' : 'uTools 面板') + ' AI ' + tasks[task]"
+              :checked="settings.quickEntries[location].includes(task)"
+              @change="emit('edit', { domain: 'general', field: 'quickEntries', location, task, enabled: ($event.target as HTMLInputElement).checked })" />
+          </label>
+        </template>
+      </div>
+    </article>
   </section>
 </template>
+
+<style scoped>
+.quick-grid { display: grid; grid-template-columns: 1.3fr 1fr 1fr; align-items: center; font-size: .85rem; text-align: center; }
+.quick-grid span { color: var(--text-muted); padding-bottom: 6px; }
+.quick-grid strong, .quick-grid span:first-child { text-align: left; }
+.quick-grid strong { font-weight: 500; }
+.quick-grid label { display: grid; place-items: center; padding: 8px; cursor: pointer; }
+.quick-grid input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+</style>

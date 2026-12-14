@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import ChatModelPicker from './ChatModelPicker.vue'
-import { tasks, type Task, type useQuickTask } from '../composables/useQuickTask'
+import { PhStar } from '@phosphor-icons/vue'
+import { tasks, type Task } from '../constants/quickTasks'
+import type { useQuickTask } from '../composables/useQuickTask'
 import type { modelGroups } from '../composables/modelSelection'
 
 const props = defineProps<{ quick: ReturnType<typeof useQuickTask>; groups: ReturnType<typeof modelGroups>; transferring: boolean }>()
@@ -27,7 +29,9 @@ async function copy() {
       </select>
       <span class="space" />
       <ChatModelPicker below :disabled="quick.busy" :groups="groups" :current="quick.current" @select="quick.choice = $event" @manage="emit('manage')" />
-      <button title="设为此任务默认模型，重复点击取消" :disabled="quick.busy" @click="quick.toggleDefault()">{{ quick.pinned?.configId === quick.current.configId && quick.pinned?.model === quick.current.model ? '★' : '☆' }}</button>
+      <button class="pin" title="设为此任务默认模型，重复点击取消" :disabled="quick.busy" @click="quick.toggleDefault()">
+        <PhStar :size="16" :weight="quick.pinned?.configId === quick.current.configId && quick.pinned?.model === quick.current.model ? 'fill' : 'regular'" />
+      </button>
     </header>
     <textarea v-model="quick.input" :disabled="quick.busy" autofocus placeholder="输入或粘贴原文…" aria-label="原文" />
     <div class="bar">
@@ -57,6 +61,7 @@ header, footer, .bar { display: flex; align-items: center; gap: 8px; padding: 10
 header { border-bottom: 1px solid var(--border); }
 footer, .bar { border-top: 1px solid var(--border); }
 .space { flex: 1; }
+.pin { display: inline-flex; align-items: center; }
 textarea, .result { flex: 1; min-height: 0; padding: 14px 5px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 textarea { flex: .7; background: transparent; border: 0; resize: none; color: inherit; font-family: inherit; font-size: inherit; }
 button, select { font: inherit; padding: 7px 10px; border: none; border-radius: 8px; color: var(--text); background: var(--bg); cursor: pointer; }

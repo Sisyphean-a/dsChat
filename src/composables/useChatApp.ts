@@ -39,7 +39,9 @@ import { preparePendingImages } from './chatAppAttachments'
 import { finalizeStreamingMessages } from './chatAppMessages'
 import { createChatAppConversationPersistence } from './chatAppConversationPersistence'
 import { getErrorMessage } from './chatAppErrors'
-import { tasks, useQuickTask, type Task } from './useQuickTask'
+import { tasks, type Task } from '../constants/quickTasks'
+import { syncQuickFeatures } from '../services/quickFeatures'
+import { useQuickTask } from './useQuickTask'
 import { createProviderStream } from '../services/ai/providerStream'
 import { modelGroups, replySource, sameDestination, withModel, type ModelChoice } from './modelSelection'
 import { getToolSettingsError } from './chatAppToolSettings'
@@ -117,7 +119,7 @@ export function useChatApp() {
     isSidebarCollapsed,
     lastError,
     settingsSaveError,
-    saveSettings: saveSettingsDoc,
+    saveSettings: persistSettings,
     settings,
   })
 
@@ -186,7 +188,7 @@ export function useChatApp() {
     isReady: () => initialized.value,
     async onEnter(payload) {
       if (Object.hasOwn(tasks, payload.code)) {
-        if (locked.value) return
+        if (locked.value || !settings.value.quickEntries.utools.includes(payload.code as Task)) return
         settingsActions.closeSettings()
         quick.open(payload.code as Task, payload.type === 'over' && typeof payload.payload === 'string' ? payload.payload : '')
         return
@@ -214,6 +216,11 @@ export function useChatApp() {
   async function initialize(): Promise<void> {
     await usageStore.initialize().catch(reportUsageError)
     settings.value = await loadSettings()
+    try {
+      syncQuickFeatures(settings.value.quickEntries.utools)
+    } catch (error) {
+      lastError.value = getErrorMessage(error, '同步 uTools 快捷入口失败。')
+    }
     await quick.initialize()
     applyAppearance({
       fontSize: settings.value.fontSize,
@@ -489,11 +496,16 @@ export function useChatApp() {
     return settingsActions.saveSettingsAction()
   }
 
+  async function persistSettings(next: SettingsForm): Promise<void> {
+    await saveSettingsDoc(next)
+    syncQuickFeatures(next.quickEntries.utools)
+  }
+
   async function persistPreferenceChange(): Promise<void> {
     try {
       const normalizedSettings = getNormalizedSettings()
       settings.value = normalizedSettings
-      await saveSettingsDoc(normalizedSettings)
+      await persistSettings(normalizedSettings)
       lastError.value = null
     } catch (error) {
       lastError.value = getErrorMessage(error, '设置保存失败。')

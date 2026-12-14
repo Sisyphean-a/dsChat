@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PhCaretDown } from '@phosphor-icons/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { ModelChoice, modelGroups } from '../composables/modelSelection'
 
@@ -49,7 +50,7 @@ onBeforeUnmount(close)
 <template>
   <div ref="root" class="choice" @keydown.esc.stop="close(); trigger?.focus()">
     <button type="button" ref="trigger" class="trigger" :disabled="disabled" :aria-expanded="open" title="切换模型" @click="toggle">
-      <span>{{ current.model || '选择模型' }}</span><span>⌄</span>
+      <span>{{ current.model || '选择模型' }}</span><PhCaretDown :size="14" weight="bold" aria-hidden="true" />
     </button>
     <section v-if="open" :class="{ below }">
       <input ref="search" v-model="query" placeholder="搜索模型或配置" aria-label="搜索模型或配置" @keydown.enter.prevent="first" />
@@ -81,6 +82,7 @@ button { display: flex; justify-content: space-between; gap: 8px; align-items: c
 button:disabled { opacity: .55; cursor: default; }
 button:hover:not(:disabled), .trigger { background: var(--bg-hover); }
 button[aria-pressed=true] { color: var(--accent-strong); background: var(--accent-soft); }
+.trigger svg { flex: none; display: block; }
 span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 section { position: absolute; z-index: 20; left: 0; bottom: calc(100% + 8px); width: min(280px, 74vw); padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); box-shadow: 0 10px 32px #0002; }
 section.below { left: auto; right: 0; top: calc(100% + 8px); bottom: auto; }

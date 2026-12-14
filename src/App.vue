@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { PhTranslate, PhPencilLine, PhListBullets, PhQuestion } from '@phosphor-icons/vue'
+import { tasks } from './constants/quickTasks'
 import ChatComposer from './components/ChatComposer.vue'
 import MessageBubble from './components/MessageBubble.vue'
 import ChatModelPicker from './components/ChatModelPicker.vue'
@@ -12,6 +14,12 @@ import { useChatApp } from './composables/useChatApp'
 import { canActiveConversationSearchWeb } from './composables/chatAppSettings'
 
 const app = useChatApp()
+const quickIcons = {
+  'quick-translate': PhTranslate,
+  'quick-polish': PhPencilLine,
+  'quick-summary': PhListBullets,
+  'quick-explain': PhQuestion,
+}
 const groups = computed(() => modelGroups(app.settings.value))
 const recent = computed(() => {
   const available = groups.value
@@ -59,14 +67,12 @@ const quickPrompts = computed(() => {
 
   return [
     { autoSend: true, label: '写一段 Python 快速排序代码', prompt: '写一段 Python 快速排序代码' },
-    { label: '翻译英文', prompt: '' },
     { autoSend: true, label: '解释大语言模型', prompt: '请解释什么是大语言模型（LLM）？' },
   ]
 })
 
 
 function applyQuickPrompt(prompt: string, autoSend = false): void {
-  if (!prompt) return app.quick.open('quick-translate')
   app.draftMessage.value = prompt
   if (autoSend) {
     void app.sendMessage()
@@ -120,7 +126,11 @@ watch(app.pluginEnterSignal, () => {
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
           </button>
-          <button class="ghost-button action-btn" type="button" :disabled="app.isSending.value" title="快捷翻译" @click="app.quick.open('quick-translate')">译</button>
+          <button v-for="code in app.settings.value.quickEntries.home" :key="code"
+            class="ghost-button action-btn" type="button" :disabled="app.isSending.value"
+            :title="'快捷' + tasks[code]" :aria-label="'快捷' + tasks[code]" @click="app.quick.open(code)">
+            <component :is="quickIcons[code]" :size="16" />
+          </button>
         </div>
 
         <span class="chat-title">{{ currentTitle }}</span>

@@ -7,13 +7,8 @@ import { getErrorMessage } from './chatAppErrors'
 import { createChatMessage } from './chatAppMessages'
 import { modelGroups, replySource, withModel, type ModelChoice } from './modelSelection'
 
-export const tasks = {
-  'quick-translate': '翻译',
-  'quick-polish': '润色',
-  'quick-summary': '总结',
-  'quick-explain': '解释',
-} as const
-export type Task = keyof typeof tasks
+import { tasks, type Task } from '../constants/quickTasks'
+
 interface Preferences extends BaseDoc { choices: Partial<Record<Task, ModelChoice>> }
 
 export function useQuickTask(settings: Ref<SettingsForm>, stream: ProviderStream) {

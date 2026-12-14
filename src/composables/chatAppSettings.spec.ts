@@ -17,6 +17,16 @@ it('refreshes unchanged provider presets without replacing a selected legacy mod
   expect(normalizeSettings(normalized)).toEqual(normalized)
 })
 
+it('keeps the previously effective search provider and preserves Tavily credentials on migration', () => {
+  const settings = buildDefaultSettings()
+  const tavily = settings.toolSettings.builtinTools.tavilySearch
+  tavily.enabled = true
+  tavily.apiKey = 'saved-key'
+  const tools = normalizeSettings(settings).toolSettings.builtinTools
+  expect(tools.deepseekWeb?.enabled).toBe(true)
+  expect(tools.tavilySearch).toEqual({ ...tavily, enabled: false })
+})
+
 describe('getSendSettingsError', () => {
   it('allows tool calling without tavily api key', () => {
     const settings = buildDefaultSettings()

@@ -99,6 +99,7 @@ vi.mock('./composables/useChatApp', () => ({
     selectConversation: vi.fn(),
     sendMessage: vi.fn(),
     settings: ref({
+      quickEntries: { home: ['quick-translate'], utools: [] },
       activeConfigId: 'deepseek',
       customModels: [],
       deepseek: {

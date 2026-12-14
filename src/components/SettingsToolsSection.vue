@@ -56,7 +56,7 @@ function openQwenOfficialSite(): void {
             <div class="builtin-tool-row">
               <p class="builtin-tool-meta">
                 <span class="builtin-tool-name">DeepSeek 网页搜索与抓取</span>
-                <span class="builtin-tool-desc">复用 DeepSeek 模型设置的 API Key，无需重复配置。启用后优先替代 Tavily。</span>
+                <span class="builtin-tool-desc">复用 DeepSeek 密钥。启用后关闭 Tavily。</span>
               </p>
               <label class="switch-row">
                 <input
@@ -90,7 +90,7 @@ function openQwenOfficialSite(): void {
             <div class="builtin-tool-row">
               <p class="builtin-tool-meta">
                 <span class="builtin-tool-name">tavily_search</span>
-                <span class="builtin-tool-desc">用来联网查询，需要配置密钥</span>
+                <span class="builtin-tool-desc">需配置密钥。启用后关闭 DeepSeek 网页工具。</span>
               </p>
               <div class="builtin-tool-actions">
                 <a

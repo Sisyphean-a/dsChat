@@ -5,6 +5,23 @@ import type { SettingsEdit } from '../types/settingsPanel'
 import { createChatAppSettingsActions } from './chatAppSettingsActions'
 
 describe('chatAppSettingsActions', () => {
+  it('switches search providers in both directions and allows disabling both', () => {
+    const settings = ref(buildDefaultSettings())
+    const actions = createChatAppSettingsActions({
+      applyAppearance: vi.fn(), isSavingSettings: ref(false), isSettingsOpen: ref(true),
+      isSidebarCollapsed: ref(false), lastError: ref(null), saveSettings: vi.fn(),
+      settings, settingsSaveError: ref(null),
+    })
+    function toggle(tool: 'tavilySearch' | 'deepseekWeb', enabled: boolean) {
+      actions.applySettingsEdit({ domain: 'tools', action: 'toggleBuiltin', tool, enabled })
+      const builtin = settings.value.toolSettings.builtinTools
+      return [builtin.deepseekWeb?.enabled, builtin.tavilySearch.enabled]
+    }
+    expect(toggle('tavilySearch', true)).toEqual([false, true])
+    expect(toggle('deepseekWeb', true)).toEqual([true, false])
+    expect(toggle('deepseekWeb', false)).toEqual([false, false])
+  })
+
   it('updates the system prompt before settings are saved', () => {
     const settings = ref(buildDefaultSettings())
     const actions = createChatAppSettingsActions({

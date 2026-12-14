@@ -10,6 +10,7 @@ import {
 } from '../constants/providerCapabilities'
 import { normalizeThinkingLevel } from '../constants/thinking'
 import { findModelProfile, getProviderProfile } from '../constants/providerProfiles'
+import { normalizeQuickEntries } from '../constants/quickTasks'
 import { normalizeMemorySettings } from '../constants/memory'
 import {
   DEFAULT_UTOOLS_SESSION_IDLE_TIMEOUT_MINUTES,
@@ -47,6 +48,7 @@ export function normalizeSettings(currentSettings: SettingsForm): SettingsForm {
     deepseek: normalizeProviderSettings('deepseek', currentSettings.deepseek),
     fontSize: normalizeFontSize(currentSettings.fontSize),
     memory: normalizeMemorySettings(currentSettings.memory),
+    quickEntries: normalizeQuickEntries(currentSettings.quickEntries),
     systemPrompt: normalizeSystemPrompt(currentSettings.systemPrompt),
     toolSettings: normalizeToolSettings(currentSettings.toolSettings),
     theme: normalizeTheme(currentSettings.theme),
