@@ -29,7 +29,7 @@ export interface MemoryStore {
   observed: Ref<Record<string, string>>
   initialize(): Promise<void>
   buildPromptSection(query: string): Promise<string>
-  observeTurn(conversationId: string, options?: { force?: boolean }): Promise<void>
+  observeTurn(conversationId: string, options?: { force?: boolean; settings?: ActiveProviderSettings }): Promise<void>
   listFacts(): MemoryFact[]
   forgetFact(id: string): Promise<void>
   togglePin(id: string): Promise<void>
@@ -120,9 +120,10 @@ export function createMemoryStore(options: MemoryStoreOptions): MemoryStore {
 
   async function observeTurn(
     conversationId: string,
-    observeOptions: { force?: boolean } = {},
+    observeOptions: { force?: boolean; settings?: ActiveProviderSettings } = {},
   ): Promise<void> {
     if (!options.settings.value.memory.enabled) return
+    const settings = observeOptions.settings ?? options.resolveActiveSettings()
     await initialize()
     const conversation = options.conversations.value.find((item) => item.id === conversationId)
     if (!conversation) return
@@ -148,7 +149,7 @@ export function createMemoryStore(options: MemoryStoreOptions): MemoryStore {
           { content: prompt.system, role: 'system' },
           { content: prompt.user, role: 'user' },
         ],
-        settings: options.resolveActiveSettings(),
+        settings,
         thinkingLevel: 'off',
       })
       const candidates = parseMemoryExtraction(raw)

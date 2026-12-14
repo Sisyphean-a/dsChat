@@ -32,12 +32,13 @@ src/
 
 ### UI 与应用状态
 
-`App.vue` 组装 `SidebarPanel`、`MessageBubble`、`ChatComposer`、两个 `ModelPicker` 和 `SettingsPanel`。`useChatApp.ts` 持有响应式状态，负责初始化、当前会话切换及设置动作的接线；uTools 进入/退出由 `utoolsHostLifecycle.ts` 接管。
+`App.vue` 组装 `SidebarPanel`、`MessageBubble`、`ChatComposer`、统一的 `ChatModelPicker`、`QuickTaskPanel` 和 `SettingsPanel`。`useChatApp.ts` 持有响应式状态，负责初始化、当前会话切换及设置动作的接线；uTools 进入/退出由 `utoolsHostLifecycle.ts` 接管。
 
 - 主界面是嵌入 uTools 的小窗工作区；视觉调整以紧凑、专注和快速提问为准，不按独立全屏网页或营销页扩张内容与留白。
 - uTools 的划词入口 `ask-ds` 使用 `over` 命令；进入参数中的选中文本只会填入草稿第二行起的三反引号代码块，首行留给用户补充问题，光标定位在首行，绝不自动发送。
-- 发送期间或已有消息时禁止切换 Provider 配置，避免同一会话的请求上下文和配置混用。
-- 首个用户消息创建会话；标题先使用默认值，随后由独立的非流式请求异步更新。
+- 正式对话与快捷面板复用 `modelSelection.ts` 和 Provider 流。正式回合由 `chatAppReplyLifecycle.ts` 记录来源，`chatAppTurnPlan.ts` 按目标模型筛选上下文；切换与确认规则见[会话与持久化](../../requirements/CONTEXT.md#会话与持久化)。
+- `useQuickTask.ts` 处理 `quick-translate`、`quick-polish`、`quick-summary`、`quick-explain` 的临时输入、流式结果和中止。快捷任务不走自动标题、工具或记忆链路；显式转入时才复用会话持久化，不重复请求。
+- 普通对话由首个用户消息创建会话；标题先使用默认值，随后由独立的非流式请求异步更新。
 - `useMessageListAutoScroll.ts` 用显式状态机处理用户上滚后的自动滚动锁定；不要在组件中临时滚动到底部。
 - 推理只在消息的「过程」面板展示：推理条目保存完整推理文本，不得压缩成摘要或截断；展开态按内容自然展开（`process-panel` 用 `grid-template-rows` 动画），不加固定高度上限或内部滚动。工具条目仍只展示阶段状态、工具名和结果条数这类摘要文本（`toolTimelineNarration.ts`），不展示原始参数与工具结果原文。
 - 设置面板的各领域子页面只发结构化 `SettingsEdit`；`SettingsPanel.vue` 统一转发一个 `edit` 事件，`useChatApp.ts` 只暴露 `applySettingsEdit`，设置动作模块负责按领域分发，避免字段级事件穿过组合根。
@@ -70,7 +71,7 @@ src/
 - `retrieve.ts` / `prompt.ts`：按中文 2-gram 词法命中、重要度、新近度和使用次数打分，只注入命中项；钉住项最多补两条，渲染成 system prompt 段落。
 - `composables/useMemory.ts`：串行执行；失败只记录错误、不推进已观察位置。
 
-记忆开关与抽取间隔属于 `SettingsForm.memory`，随设置保存；`ChatMessage` 和 `ConversationDoc` 的形状不变。
+记忆开关与抽取间隔属于 `SettingsForm.memory`，随设置保存。自动抽取使用刚完成回合的模型快照，不随下一次模型切换而改变。
 
 ### 设置与 Provider
 

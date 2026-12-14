@@ -36,7 +36,6 @@ export interface ChatAppSettingsActions {
   openSettings: () => void
   saveSettingsAction: () => Promise<void>
   selectActiveConfig: (configId: string) => void
-  selectActiveModel: (model: string) => void
   toggleSidebar: () => void
   updateActiveThinkingLevel: (level: ThinkingLevel) => void
 }
@@ -146,28 +145,6 @@ export function createChatAppSettingsActions(
     }
   }
 
-  function selectActiveModel(model: string): void {
-    const value = model.trim()
-    if (settings.value.activeConfigId === 'deepseek') {
-      updateDeepseekField('model', value)
-      return
-    }
-
-    settings.value = {
-      ...settings.value,
-      customModels: settings.value.customModels.map((item) => {
-        if (item.id !== settings.value.activeConfigId) {
-          return item
-        }
-
-        return {
-          ...item,
-          model: value,
-          modelOptions: appendModelOption(item.modelOptions, value),
-        }
-      }),
-    }
-  }
 
   function addCustomModel(provider: AddableProviderId): void {
     const nextModel = createAddedModelDraft(provider, settings.value.customModels)
@@ -507,7 +484,6 @@ export function createChatAppSettingsActions(
     openSettings,
     saveSettingsAction,
     selectActiveConfig,
-    selectActiveModel,
     toggleSidebar,
     updateActiveThinkingLevel,
   }

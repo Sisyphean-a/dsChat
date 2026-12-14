@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginEnterPayload } from '../types/utools'
-import { buildDefaultSettings } from '../constants/providers'
+import { buildDefaultSettings, createAddedModelDraft } from '../constants/providers'
 import { removeLocalDoc } from '../services/localDocStorage'
 import { USAGE_STATISTICS_ID } from '../services/usageStatistics'
 
@@ -15,12 +15,14 @@ vi.mock('../services/utools', () => ({
   saveSettings: vi.fn(),
 }))
 
-import { hasUtools, loadConversations, loadSession, loadSettings } from '../services/utools'
+import { hasUtools, loadConversations, loadSession, loadSettings, saveConversation } from '../services/utools'
 import { useChatApp } from './useChatApp'
 
 describe('useChatApp', () => {
   beforeEach(async () => {
+    vi.clearAllMocks()
     await removeLocalDoc(USAGE_STATISTICS_ID)
+    await removeLocalDoc('quick-models')
     vi.mocked(hasUtools).mockReturnValue(false)
     vi.mocked(loadConversations).mockResolvedValue([])
     vi.mocked(loadSession).mockResolvedValue(null)
@@ -58,6 +60,80 @@ describe('useChatApp', () => {
     await reopened.initialize()
     expect(reopened.usageStatistics.value?.deepseek).toEqual(app.usageStatistics.value?.deepseek)
     expect(reopened.usageStatistics.value?.tools).toEqual({ deepseek_search: 1 })
+  })
+
+  it('keeps quick selection isolated until transfer and does not submit the translation twice', async () => {
+    let enter!: (payload: PluginEnterPayload) => Promise<void>
+    vi.mocked(hasUtools).mockReturnValue(true)
+    vi.stubGlobal('window', { utools: {
+      onPluginEnter: (callback: typeof enter) => { enter = callback },
+      onPluginOut: vi.fn(),
+    } })
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => answer('你好'))
+    vi.stubGlobal('fetch', fetch)
+    const app = useChatApp()
+    await app.initialize()
+    const original = app.activeChatConfig.value.model
+    app.quick.open('quick-translate')
+    app.quick.choice = { configId: 'deepseek', model: 'deepseek-flash' }
+    await app.quick.toggleDefault()
+    app.quick.close()
+    await enter({ code: 'quick-translate', payload: 'Hello', type: 'over' })
+    await vi.waitFor(() => expect(app.quick.output).toBe('你好'))
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))
+    expect(body.tools).toBeUndefined()
+    expect(body.model).toBe('deepseek-flash')
+    expect(body.messages.map((item: {role: string}) => item.role)).toEqual(['system', 'user'])
+    expect(app.activeChatConfig.value.model).toBe(original)
+    expect(app.messages.value).toEqual([])
+    expect(saveConversation).not.toHaveBeenCalled()
+    await app.transferQuick()
+    expect(app.quick.active).toBe(false)
+    expect(app.messages.value[0]?.content).toContain('Hello')
+    expect(app.messages.value[1]?.source?.model).toBe('deepseek-flash')
+    expect(app.conversations.value[0]?.messages[1]?.content).toBe('你好')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires consent before sending history to a different provider and restores the last model', async () => {
+    const other = { ...createAddedModelDraft('kimi', []), apiKey: 'other-key' }
+    const config = settings()
+    config.customModels.push(other)
+    vi.mocked(loadSettings).mockResolvedValue(config)
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('window', { confirm })
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => answer('第二轮'))
+    vi.stubGlobal('fetch', fetch)
+    const app = useChatApp()
+    await app.initialize()
+    app.quick.open('quick-summary', '第一轮')
+    await vi.waitFor(() => expect(app.quick.result).not.toBeNull())
+    await app.transferQuick()
+    const id = app.activeConversationId.value!
+    app.messages.value[1]!.reasoningContent = '仅在本地显示'
+    const first = app.messages.value[1]?.source
+    app.selectModel({ configId: other.id, model: 'kimi-k2.6' })
+    app.draftMessage.value = '继续'
+    await app.sendMessage()
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('moonshot'))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(app.draftMessage.value).toBe('继续')
+    confirm.mockReturnValue(true)
+    const pending = app.sendMessage()
+    app.selectModel({ configId: 'deepseek', model: 'deepseek-flash' })
+    await pending
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const body = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))
+    expect(body.model).toBe('kimi-k2.6')
+    expect(JSON.stringify(body.messages)).not.toContain('仅在本地显示')
+    expect(app.messages.value[1]?.reasoningContent).toBe('仅在本地显示')
+    expect(app.messages.value[1]?.source).toEqual(first)
+    expect(app.messages.value.at(-1)?.source?.configId).toBe(other.id)
+    expect(JSON.stringify(app.conversations.value)).not.toContain('other-key')
+    app.startFreshConversation()
+    app.selectModel({ configId: other.id, model: 'kimi-k3' })
+    app.selectConversation(id)
+    expect(app.activeChatConfig.value.model).toBe('kimi-k2.6')
   })
 
   it('wraps selected uTools text in a code block without sending it', async () => {
@@ -143,6 +219,11 @@ describe('useChatApp', () => {
     ])
   })
 })
+
+function answer(content: string) {
+  const chunk = { choices: [{ delta: { content }, finish_reason: 'stop' }] }
+  return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n')
+}
 
 function settings() {
   const value = buildDefaultSettings()

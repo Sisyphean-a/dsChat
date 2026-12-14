@@ -43,7 +43,10 @@
 }
 
 .message-role {
-  display: none;
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
 }
 
 .message-meta {

@@ -6,8 +6,8 @@ describe('provider model presets', () => {
     const expectedModels = {
       deepseek: ['deepseek-v4-pro', 'deepseek-flash'],
       kimi: ['kimi-k3', 'kimi-k2.7-code', 'kimi-k2.7-code-highspeed', 'kimi-k2.6'],
-      minimax: ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.5', 'MiniMax-M2.5-highspeed'],
-      openai: ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6', 'gpt-5.6-terra', 'gpt-5.6-luna'],
+      minimax: ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash'],
+      openai: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
     } as const
 
     for (const [provider, models] of Object.entries(expectedModels)) {

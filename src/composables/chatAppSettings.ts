@@ -136,15 +136,6 @@ export function getModelConfigOptions(settings: SettingsForm): ModelConfigOption
   ]
 }
 
-export function getActiveModelSelectionOptions(settings: SettingsForm): string[] {
-  const activeSettings = getActiveProviderSettings(settings)
-  if (!activeSettings.modelOptions.length) {
-    return activeSettings.model ? [activeSettings.model.trim()] : []
-  }
-
-  return activeSettings.modelOptions.map((item) => item.trim()).filter(Boolean)
-}
-
 export function normalizeModelOptions(
   incomingOptions: ProviderSettings['modelOptions'] | undefined,
   fallbackOptions: string[],
@@ -215,9 +206,13 @@ function normalizeProviderSettings(
     provider,
     normalizeModelOptions(incomingSettings?.modelOptions, defaults.modelOptions),
   )
+  const previous = getProviderProfile(provider).models.filter(item => item.previousPreset)
+  // 只更新未定制的旧预设列表，不覆盖用户增删的选项或当前模型。
+  const unchanged = previous.length > 0 && previous.length === normalizedModelOptions.length
+    && previous.every((item, index) => item.value === normalizedModelOptions[index])
   const modelOptions = provider === DEFAULT_CONFIG_ID
     ? defaults.modelOptions
-    : ensureModelOption(normalizedModelOptions, model)
+    : ensureModelOption(unchanged ? defaults.modelOptions : normalizedModelOptions, model)
 
   const capabilities = normalizeProviderCapabilities(provider, incomingSettings?.capabilities, model)
   return {

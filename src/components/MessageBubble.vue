@@ -292,8 +292,8 @@ watch(
     </div>
 
     <article :class="bubbleClass" :data-message-id="props.message.id">
-    <p class="message-role">
-      {{ props.message.role === 'user' ? '你' : 'DeepSeek' }}
+    <p v-if="isAssistantMessage && props.message.source" class="message-role">
+      {{ props.message.source.label }} · {{ props.message.source.model }}
     </p>
 
     <section v-if="hasProcessTimeline" class="process-block" :class="{ expanded: isProcessExpanded }">

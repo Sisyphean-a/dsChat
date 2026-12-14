@@ -2,6 +2,21 @@ import { describe, expect, it } from 'vitest'
 import { buildDefaultSettings, createAddedModelDraft } from '../constants/providers'
 import { canActiveConversationSearchWeb, getSendSettingsError, normalizeSettings } from './chatAppSettings'
 
+it('refreshes unchanged provider presets without replacing a selected legacy model or a curated list', () => {
+  const settings = buildDefaultSettings()
+  const openai = createAddedModelDraft('openai', [])
+  openai.modelOptions = ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6', 'gpt-5.6-terra', 'gpt-5.6-luna']
+  openai.model = 'gpt-5.6-sol'
+  const curated = createAddedModelDraft('minimax', [])
+  curated.modelOptions = ['my-proxy', 'MiniMax-M3']
+  settings.customModels = [openai, curated]
+  const normalized = normalizeSettings(settings)
+  expect(normalized.customModels[0]?.modelOptions).toEqual(expect.arrayContaining(['gpt-6.1-sol', openai.model]))
+  expect(normalized.customModels[0]?.model).toBe(openai.model)
+  expect(normalized.customModels[1]?.modelOptions).toEqual(curated.modelOptions)
+  expect(normalizeSettings(normalized)).toEqual(normalized)
+})
+
 describe('getSendSettingsError', () => {
   it('allows tool calling without tavily api key', () => {
     const settings = buildDefaultSettings()

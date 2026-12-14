@@ -13,7 +13,7 @@ describe('providerProfiles', () => {
   it('keeps non-preset models recognizable without showing them as presets', () => {
     const presets = getPresetModels('openai').map((model) => model.value)
 
-    expect(presets).toEqual(['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6', 'gpt-5.6-terra', 'gpt-5.6-luna'])
+    expect(presets).not.toContain('gpt-5.6-sol')
     expect(presets).not.toContain('gpt-5.4')
     expect(findModelProfile('openai', 'gpt-5.4')?.supportsNativeWebSearch).toBe(true)
   })

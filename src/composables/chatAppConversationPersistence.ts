@@ -22,7 +22,7 @@ interface ChatAppConversationPersistenceOptions {
 export interface ChatAppConversationPersistenceActions {
   applyGeneratedConversationTitle: (conversationId: string, title: string) => Promise<void>
   deleteConversation: (conversationId: string) => Promise<void>
-  persistConversation: () => Promise<void>
+  persistConversation: (initialTitle?: string) => Promise<void>
   persistSession: (conversationId: string | null) => Promise<void>
 }
 
@@ -51,7 +51,7 @@ export function createChatAppConversationPersistence(
 
   const conversationWriteLocks = new Map<string, Promise<void>>()
 
-  async function persistConversation(): Promise<void> {
+  async function persistConversation(initialTitle?: string): Promise<void> {
     if (!activeConversationId.value || !messages.value.length) {
       await persistSession(activeConversationId.value)
       return
@@ -59,12 +59,13 @@ export function createChatAppConversationPersistence(
 
     const conversationId = activeConversationId.value
     const messageSnapshot = cloneMessages(messages.value)
+    const configId = messageSnapshot.at(-1)?.source?.configId ?? getActiveConfigId()
 
     await runConversationWrite(conversationId, async () => {
       const existing = conversations.value.find((conversation) => conversation.id === conversationId)
-      const saved = await saveConversation(
-        buildConversationDoc(conversationId, messageSnapshot, existing, getActiveConfigId()),
-      )
+      const doc = buildConversationDoc(conversationId, messageSnapshot, existing, configId)
+      if (!existing && initialTitle) doc.title = initialTitle
+      const saved = await saveConversation(doc)
       mergeConversation(saved)
       await persistSession(saved.id)
     })

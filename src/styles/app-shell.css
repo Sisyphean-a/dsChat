@@ -164,46 +164,8 @@
   outline-offset: 2px;
 }
 
-.composer-pickers {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.composer-picker {
-  min-width: 0;
-}
-
-.composer-picker-provider {
-  width: clamp(112px, 13vw, 128px);
-}
-
-.composer-picker-model {
-  width: clamp(144px, 18vw, 176px);
-}
-
-.composer-picker :deep(.model-picker) {
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  flex: none;
-}
-
 @media (max-width: 640px) {
   .scroll-to-bottom-button {
     bottom: 88px;
-  }
-
-  .composer-pickers {
-    gap: 4px;
-  }
-
-  .composer-picker-provider {
-    width: 108px;
-  }
-
-  .composer-picker-model {
-    width: 176px;
   }
 }

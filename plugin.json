@@ -20,6 +20,26 @@
       ]
     },
     {
+      "code": "quick-translate",
+      "explain": "AI 翻译",
+      "cmds": ["AI 翻译", { "type": "over", "label": "AI 翻译" }]
+    },
+    {
+      "code": "quick-polish",
+      "explain": "AI 润色",
+      "cmds": [{ "type": "over", "label": "AI 润色" }]
+    },
+    {
+      "code": "quick-summary",
+      "explain": "AI 总结",
+      "cmds": [{ "type": "over", "label": "AI 总结" }]
+    },
+    {
+      "code": "quick-explain",
+      "explain": "AI 解释",
+      "cmds": [{ "type": "over", "label": "AI 解释" }]
+    },
+    {
       "code": "ask-ds",
       "explain": "问问 ds",
       "cmds": [

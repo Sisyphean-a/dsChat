@@ -66,7 +66,13 @@ export interface ImageAttachment {
 
 export type MessageAttachment = ImageAttachment
 
+export type ReplySource = Pick<ActiveProviderSettings, 'configId' | 'provider' | 'label' | 'model'> & {
+  origin: string
+  protocol: ProviderProtocol
+}
+
 export interface ChatMessage {
+  source?: ReplySource
   id: string
   role: ChatRole
   content: string

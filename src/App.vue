@@ -2,15 +2,30 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import ChatComposer from './components/ChatComposer.vue'
 import MessageBubble from './components/MessageBubble.vue'
-import ModelPicker from './components/ModelPicker.vue'
+import ChatModelPicker from './components/ChatModelPicker.vue'
+import QuickTaskPanel from './components/QuickTaskPanel.vue'
+import { modelGroups } from './composables/modelSelection'
 import SettingsPanel from './components/SettingsPanel.vue'
 import SidebarPanel from './components/SidebarPanel.vue'
 import { useMessageListAutoScroll } from './composables/useMessageListAutoScroll'
 import { useChatApp } from './composables/useChatApp'
-import { canActiveConversationSearchWeb, getModelConfigOptions } from './composables/chatAppSettings'
+import { canActiveConversationSearchWeb } from './composables/chatAppSettings'
 
 const app = useChatApp()
-const configOptions = computed(() => getModelConfigOptions(app.settings.value))
+const groups = computed(() => modelGroups(app.settings.value))
+const recent = computed(() => {
+  const available = groups.value
+  const seen = new Set<string>()
+  return app.conversations.value.flatMap(conversation => {
+    const source = conversation.messages.at(-1)?.source
+    if (!source) return []
+    const group = available.find(item => item.configId === source.configId && item.models.includes(source.model))
+    const key = JSON.stringify([source.configId, source.model])
+    if (!group || seen.has(key)) return []
+    seen.add(key)
+    return [{ configId: group.configId, label: group.label, model: source.model }]
+  })
+})
 const {
   handleMessageListScroll,
   handleMessageListWheel,
@@ -44,22 +59,14 @@ const quickPrompts = computed(() => {
 
   return [
     { autoSend: true, label: '写一段 Python 快速排序代码', prompt: '写一段 Python 快速排序代码' },
-    { label: '翻译英文', prompt: '帮我翻译这段英文到中文：\n\n' },
+    { label: '翻译英文', prompt: '' },
     { autoSend: true, label: '解释大语言模型', prompt: '请解释什么是大语言模型（LLM）？' },
   ]
 })
 
-function handleModelSelect(model: string): void {
-  app.selectActiveModel(model)
-  void app.saveSettings()
-}
-
-function handleProviderSelect(configId: string): void {
-  app.selectActiveConfig(configId)
-  void app.saveSettings()
-}
 
 function applyQuickPrompt(prompt: string, autoSend = false): void {
+  if (!prompt) return app.quick.open('quick-translate')
   app.draftMessage.value = prompt
   if (autoSend) {
     void app.sendMessage()
@@ -82,6 +89,9 @@ watch(app.pluginEnterSignal, () => {
 
 <template>
   <div class="app-shell">
+    <QuickTaskPanel v-if="app.quick.active" :quick="app.quick" :groups="groups"
+      :transferring="app.isSending.value" @manage="app.openSettings" @transfer="app.transferQuick" />
+    <template v-else>
     <SidebarPanel
       :active-conversation-id="app.activeConversationId.value"
       :collapsed="app.isSidebarCollapsed.value"
@@ -110,8 +120,9 @@ watch(app.pluginEnterSignal, () => {
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
           </button>
+          <button class="ghost-button action-btn" type="button" :disabled="app.isSending.value" title="快捷翻译" @click="app.quick.open('quick-translate')">译</button>
         </div>
-        
+
         <span class="chat-title">{{ currentTitle }}</span>
         
         <button class="ghost-button action-btn" type="button" @click="app.openSettings" title="全局设置">
@@ -185,6 +196,7 @@ watch(app.pluginEnterSignal, () => {
       </button>
 
       <div class="composer-container">
+        <small v-if="app.historyImageNotice.value">当前模型无法读取历史图片，仅使用文字上下文。</small>
         <ChatComposer
           v-model="app.draftMessage.value"
           :attachments="app.pendingAttachments.value"
@@ -203,28 +215,19 @@ watch(app.pluginEnterSignal, () => {
           @stop="app.stopGenerating"
         >
           <template #actions>
-            <div class="composer-pickers">
-              <div class="composer-picker composer-picker-provider">
-                <ModelPicker
-                  :disabled="app.isProviderSwitchLocked.value"
-                  :model-value="app.settings.value.activeConfigId"
-                  :options="configOptions"
-                  @select="handleProviderSelect"
-                />
-              </div>
-              <div class="composer-picker composer-picker-model">
-                <ModelPicker
-                  :disabled="false"
-                  :model-value="app.activeChatConfig.value.model"
-                  :options="app.modelOptions.value"
-                  @select="handleModelSelect"
-                />
-              </div>
-            </div>
+            <ChatModelPicker
+              :disabled="app.isSending.value"
+              :current="app.activeChatConfig.value"
+              :groups="groups"
+              :recent="recent"
+              @select="app.selectModel"
+              @manage="app.openSettings"
+            />
           </template>
         </ChatComposer>
       </div>
     </main>
+    </template>
 
     <SettingsPanel
       :error="app.settingsSaveError.value"

@@ -9,6 +9,7 @@ import type { MessageMapping } from '../services/ai/messageMapping'
 import type { ProviderConversationMessage } from '../services/ai/providerAdapter'
 import { buildSystemPrompt } from '../services/ai/systemPrompt'
 import type { AiTool } from '../services/ai/toolTypes'
+import { replySource, sameDestination } from './modelSelection'
 import { buildRequestMessages } from './chatAppRetry'
 
 export interface TurnPlanRequest {
@@ -41,6 +42,14 @@ export function createTurnPlan(options: {
   resolveTools: TurnToolResolver
 }): TurnPlan {
   const requestMessages = buildRequestMessages(options.messages.slice(0, -1))
+  const target = replySource(options.request.settings)
+  for (const message of requestMessages) {
+    const source = message.source
+    if (!source || !sameDestination(source, target) || source.model !== target.model
+      || source.protocol !== target.protocol) {
+      delete message.reasoningContent
+    }
+  }
   const attachments = requestMessages.at(-1)?.attachments ?? []
   const localToolsAvailable = options.request.toolSettings.enabled
     && providerSupportsToolCalling(options.request.settings)

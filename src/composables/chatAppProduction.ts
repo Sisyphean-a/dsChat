@@ -1,6 +1,6 @@
 import type { UsageObserver } from '../services/usageStatistics'
 import type { Ref } from 'vue'
-import type { ChatMessage, ConversationDoc, MessageAttachment, SettingsForm } from '../types/chat'
+import type { ActiveProviderSettings, ChatMessage, ConversationDoc, MessageAttachment, SettingsForm } from '../types/chat'
 import { createConversationTitleRequester } from '../services/conversationTitle'
 import { createProviderCompletion } from '../services/ai/providerCompletion'
 import { fetchHttpAdapter } from '../services/ai/httpAdapter'
@@ -24,7 +24,7 @@ interface ChatAppProductionOptions extends UsageObserver {
   openSettings: () => void
   pendingAttachments: Ref<MessageAttachment[]>
   resolveMemorySection?: (query: string) => Promise<string>
-  onTurnCompleted?: (conversationId: string) => void
+  onTurnCompleted?: (conversationId: string, settings: ActiveProviderSettings) => void
   settings: Ref<SettingsForm>
   stoppedResponseMessage: string
 }

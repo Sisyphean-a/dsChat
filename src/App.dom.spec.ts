@@ -47,7 +47,8 @@ vi.mock('./composables/useChatApp', () => ({
     isBrowserMode: computed(() => false),
     isSavingSettings: ref(false),
     isSending: ref(false),
-    isProviderSwitchLocked: computed(() => false),
+    quick: { active: false },
+    historyImageNotice: ref(false),
     isSettingsOpen: ref(false),
     isSidebarCollapsed: ref(true),
     lastError,
@@ -68,7 +69,7 @@ vi.mock('./composables/useChatApp', () => ({
       }),
       togglePin: vi.fn(),
     },
-    modelOptions: computed(() => []),
+
     openSettings: vi.fn(),
     observeMemoryNow: vi.fn(),
     pendingMemoryTurns: computed(() => 0),
@@ -94,8 +95,7 @@ vi.mock('./composables/useChatApp', () => ({
     settingsSaveError: ref<string | null>(null),
     usageStatistics: ref(null),
     usageStatisticsError: ref(null),
-    selectActiveConfig: vi.fn(),
-    selectActiveModel: vi.fn(),
+    selectModel: vi.fn(),
     selectConversation: vi.fn(),
     sendMessage: vi.fn(),
     settings: ref({

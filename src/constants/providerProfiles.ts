@@ -21,6 +21,7 @@ export interface ProviderModelProfile {
   prefixMatch?: boolean
   /** 默认预设列表展示的模型；未标记的模型仍参与能力与思考解析。 */
   preset?: boolean
+  previousPreset?: boolean
   supportsImageInput: boolean
   supportsNativeWebSearch?: boolean
   supportsTemperature: boolean
@@ -184,11 +185,16 @@ const PROVIDER_PROFILES: Record<ProviderId, ProviderProfile> = {
           request: 'minimax-adaptive',
         },
         value: 'MiniMax-M3',
+        previousPreset: true,
       },
-      { supportsImageInput: false, supportsTemperature: true, value: 'MiniMax-M2.7' },
-      { supportsImageInput: false, supportsTemperature: true, value: 'MiniMax-M2.7-highspeed' },
-      { supportsImageInput: false, supportsTemperature: true, value: 'MiniMax-M2.5' },
-      { supportsImageInput: false, supportsTemperature: true, value: 'MiniMax-M2.5-highspeed' },
+      ...['MiniMax-M4', 'MiniMax-M3.1-Flash'].map((value): ProviderModelProfile => ({
+        value,
+        supportsImageInput: true,
+        supportsTemperature: false,
+        thinking: { defaultLevel: 'max', levels: ['low', 'medium', 'high', 'max'], request: 'reasoning-effort' },
+      })),
+      ...['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.5', 'MiniMax-M2.5-highspeed']
+        .map(value => ({ value, previousPreset: true, preset: false, supportsImageInput: false, supportsTemperature: true })),
     ],
     protocols: ['chat_completions'],
     temperatureRange: MINIMAX_TEMPERATURE,
@@ -212,35 +218,24 @@ const PROVIDER_PROFILES: Record<ProviderId, ProviderProfile> = {
         supportsTemperature: true,
         thinking: { defaultLevel: 'medium', levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
         value: 'gpt-6-astra',
+        previousPreset: true,
       },
-      {
+      ...['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map((value): ProviderModelProfile => ({
+        value,
+        supportsImageInput: true,
+        supportsNativeWebSearch: true,
+        supportsTemperature: false,
+        thinking: { defaultLevel: 'medium', levels: ['low', 'medium', 'high', 'max'], request: 'openai-effort' },
+      })),
+      ...['gpt-5.6-sol', 'gpt-5.6', 'gpt-5.6-terra', 'gpt-5.6-luna'].map((value): ProviderModelProfile => ({
+        value,
+        previousPreset: true,
+        preset: false,
         supportsImageInput: true,
         supportsNativeWebSearch: true,
         supportsTemperature: true,
         thinking: { defaultLevel: 'medium', levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
-        value: 'gpt-5.6-sol',
-      },
-      {
-        supportsImageInput: true,
-        supportsNativeWebSearch: true,
-        supportsTemperature: true,
-        thinking: { defaultLevel: 'medium', levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
-        value: 'gpt-5.6',
-      },
-      {
-        supportsImageInput: true,
-        supportsNativeWebSearch: true,
-        supportsTemperature: true,
-        thinking: { defaultLevel: 'medium', levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
-        value: 'gpt-5.6-terra',
-      },
-      {
-        supportsImageInput: true,
-        supportsNativeWebSearch: true,
-        supportsTemperature: true,
-        thinking: { defaultLevel: 'medium', levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
-        value: 'gpt-5.6-luna',
-      },
+      })),
       { preset: false, supportsImageInput: true, supportsNativeWebSearch: true, supportsTemperature: true, value: 'gpt-5.5' },
       {
         preset: false,

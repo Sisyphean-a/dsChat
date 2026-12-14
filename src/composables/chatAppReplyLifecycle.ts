@@ -7,6 +7,7 @@ import type { ProviderConversationMessage } from '../services/ai/providerAdapter
 import type { ReplyStreamEvent, ToolOrchestrator } from '../services/ai/toolOrchestrator'
 import { createConversationId } from '../utils/chat'
 import { getErrorMessage } from './chatAppErrors'
+import { replySource } from './modelSelection'
 import { createChatMessage } from './chatAppMessages'
 import {
   applyReplyEvent,
@@ -46,7 +47,7 @@ interface ReplyLifecycleOptions {
   settings: Ref<SettingsForm>
   stoppedResponseMessage: string
   toolOrchestrator: ToolOrchestrator
-  onTurnCompleted?: (conversationId: string) => void
+  onTurnCompleted?: (conversationId: string, settings: ActiveProviderSettings) => void
 }
 
 export interface ReplyLifecycle {
@@ -127,6 +128,7 @@ async function retryReply(state: LifecycleState): Promise<void> {
   if (!prepared) return
 
   resetReply(state, prepared.assistantId)
+  state.options.messages.value[prepared.assistantIndex]!.source = replySource(prepared.activeSettings)
   state.options.isSending.value = true
   const start = createReplyStart(prepared.assistantId, prepared)
   state.options.setAbortController(start.controller)
@@ -143,6 +145,7 @@ function startNewReply(state: LifecycleState, prepared: SendPreparation): ReplyS
   }
   const user = createChatMessage('user', prepared.content, prepared.attachments)
   const assistant = createChatMessage('assistant', '')
+  assistant.source = replySource(prepared.activeSettings)
   state.options.messages.value = [...state.options.messages.value, user, assistant]
   state.options.draftMessage.value = ''
   state.options.pendingAttachments.value = []
@@ -225,7 +228,7 @@ async function consumeReply(
     await persistTerminalReply(state, '会话记录写入失败。')
     const conversationId = state.options.activeConversationId.value
     if (conversationId) {
-      state.options.onTurnCompleted?.(conversationId)
+      state.options.onTurnCompleted?.(conversationId, request.settings)
     }
   } catch (error) {
     await handleReplyError(state, request.assistantId, controller, error)
