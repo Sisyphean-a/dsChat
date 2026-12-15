@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const BUILD_DIR = 'dist'
@@ -22,17 +22,18 @@ function main() {
   ensurePathExists(buildEntryPath, '缺少 dist/index.html，请先执行 npm run build。')
   ensurePathExists(manifestPath, '缺少根目录 plugin.json，无法生成离线打包清单。')
   ensurePathExists(logoPath, '缺少根目录 logo.png，无法生成离线打包目录。')
-  ensurePackageDir(rootDir, packageDir)
-
-  cpSync(buildDir, packageDir, { recursive: true })
-  copyFileSync(logoPath, join(packageDir, LOGO_FILE))
-
   const manifest = readPluginManifest(manifestPath)
+  const offlineManifest = createOfflinePluginManifest(manifest)
   if (manifest.preload) {
     ensurePathExists(preloadPath, 'plugin.json 声明了 preload，但根目录缺少 preload.js。')
+  }
+
+  rmSync(packageDir, { force: true, recursive: true })
+  cpSync(buildDir, packageDir, { recursive: true })
+  copyFileSync(logoPath, join(packageDir, LOGO_FILE))
+  if (manifest.preload) {
     copyFileSync(preloadPath, join(packageDir, PRELOAD_FILE))
   }
-  const offlineManifest = createOfflinePluginManifest(manifest)
   writeFileSync(join(packageDir, MANIFEST_FILE), `${JSON.stringify(offlineManifest, null, 2)}\n`)
 
   console.info(`离线打包目录已生成：${packageDir}`)
@@ -41,17 +42,6 @@ function main() {
 function ensurePathExists(path, message) {
   if (!existsSync(path)) {
     throw new Error(message)
-  }
-}
-
-function ensurePackageDir(rootDir, packageDir) {
-  const expectedDir = resolve(rootDir, PACKAGE_DIR)
-  if (packageDir !== expectedDir) {
-    throw new Error(`拒绝写入非预期目录：${packageDir}`)
-  }
-
-  if (!existsSync(packageDir)) {
-    mkdirSync(packageDir, { recursive: true })
   }
 }
 

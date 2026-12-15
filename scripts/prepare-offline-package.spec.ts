@@ -13,7 +13,7 @@ afterEach(() => {
 })
 
 describe('prepare-offline-package', () => {
-  it('creates a minimal offline plugin directory from dist output', () => {
+  it('replaces the previous offline plugin directory with the current dist output', () => {
     const fixtureDir = mkdtempSync(join(tmpdir(), 'dschat-package-'))
     tempDirs.push(fixtureDir)
 
@@ -44,14 +44,17 @@ describe('prepare-offline-package', () => {
     )
     writeFileSync(join(fixtureDir, 'logo.png'), 'fake-png-content')
     writeFileSync(join(fixtureDir, 'preload.js'), 'window.__dsChatPreload = true')
+    mkdirSync(join(fixtureDir, 'package', 'assets'), { recursive: true })
+    writeFileSync(join(fixtureDir, 'package', 'assets', 'index-old.js'), 'console.log("stale")')
 
     const result = spawnSync(process.execPath, [scriptPath], {
       cwd: fixtureDir,
       encoding: 'utf8',
     })
 
-    expect(result.status).toBe(0)
-    expect(existsSync(join(fixtureDir, 'package', 'plugin.json'))).toBe(true)
+    expect(result.status, result.stderr).toBe(0)
+    expect(existsSync(join(fixtureDir, 'package', 'assets', 'index-old.js'))).toBe(false)
+    expect(readFileSync(join(fixtureDir, 'package', 'assets', 'index.js'), 'utf8')).toContain('ready')
     expect(readFileSync(join(fixtureDir, 'package', 'index.html'), 'utf8')).toContain('dsChat')
     expect(readFileSync(join(fixtureDir, 'package', 'logo.png'), 'utf8')).toContain('fake-png-content')
     expect(readFileSync(join(fixtureDir, 'package', 'preload.js'), 'utf8')).toContain('__dsChatPreload')

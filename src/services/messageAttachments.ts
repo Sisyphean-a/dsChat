@@ -4,8 +4,11 @@ import {
   MAX_IMAGE_SOURCE_BYTES,
 } from '../constants/app'
 import imageCompression from 'browser-image-compression'
+import imageCompressionScript from 'browser-image-compression/dist/browser-image-compression.js?raw'
 import type { ImageAttachment } from '../types/chat'
 import { createAttachmentId } from '../utils/chat'
+
+let imageCompressionScriptUrl: string | undefined
 
 export async function prepareImageAttachment(file: File): Promise<ImageAttachment> {
   const normalizedFile = normalizeFile(file)
@@ -57,6 +60,9 @@ async function buildCompressedOutput(file: File): Promise<{
   const blob = await imageCompression(file, {
     fileType: resolveOutputMimeType(file.type),
     initialQuality: 0.85,
+    libURL: imageCompressionScriptUrl ??= URL.createObjectURL(
+      new Blob([imageCompressionScript], { type: 'text/javascript' }),
+    ),
     maxSizeMB: MAX_IMAGE_OUTPUT_BYTES / 1024 / 1024,
     maxWidthOrHeight: MAX_IMAGE_EDGE,
     useWebWorker: true,

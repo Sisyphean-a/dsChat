@@ -32,11 +32,10 @@ npm run dev
 ## 构建
 
 ```bash
-npm run build
-node scripts/prepare-offline-package.mjs
+npm run build:offline
 ```
 
-生产构建输出到 `dist/`，随后脚本会生成一个最小离线打包目录 `package/`：
+命令先构建 `dist/`，再全量重建离线打包目录 `package/`。旧目录内容会被清除，不要在 `package/` 内手工维护发布文件。
 
 - `package/index.html` 与 `package/assets/*` 来自 `dist/`
 - `package/plugin.json` 会移除开发态 `development` 配置，并把入口改为 `index.html`

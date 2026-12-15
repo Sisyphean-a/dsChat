@@ -9,7 +9,8 @@ scope: package:ds-chat
 对外入口只有两类：
 
 - uTools：`plugin.json` 定义 `dist/index.html` 入口、插件指令和开发态地址；`src/services/utools.ts` 是对 uTools 数据库和生命周期的隔离层。
-- 构建产物：`npm run build` 产出 `dist/`；`scripts/prepare-offline-package.mjs` 只把该目录、根目录 `logo.png` 和脱离开发态配置的 `plugin.json` 写入 `package/`。
+- 构建产物：`npm run build:offline` 重新构建 `dist/`，再由 `scripts/prepare-offline-package.mjs` 全量重建 `package/`，不保留旧 chunk。打包目录包含本次构建、根目录 `logo.png`、清单声明的 `preload.js` 和脱离开发态配置的 `plugin.json`。
+- uTools 发布包不得在运行时从网络加载可执行脚本。`src/services/messageAttachments.ts` 从包内脚本生成图片压缩 Worker 所需的 Blob URL；`vite.config.ts` 移除压缩库在主线程入口和内联脚本里的远程默认地址。仅安装 npm 依赖并不能消除库的运行时 CDN 加载。
 
 应用内部的组合根是 `src/App.vue` → `src/composables/useChatApp.ts`。组件不能直接调用 Provider 或存储服务；它们通过 `useChatApp` 暴露的状态和动作工作。
 
