@@ -231,7 +231,8 @@ describe('useChatApp', () => {
     expect(app.activeConversationId.value).toBe('previous')
   })
 
-  it('keeps the send action while consuming the Provider stream', async () => {
+  it('sends consecutive messages in uTools without URL.canParse', async () => {
+    vi.stubGlobal('URL', Object.defineProperty(class extends URL {}, 'canParse', { value: undefined }))
     vi.stubGlobal('fetch', vi.fn(async (_url, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { stream?: boolean }
       if (!body.stream) {
@@ -248,6 +249,13 @@ describe('useChatApp', () => {
     expect(app.lastError.value).toBeNull()
     expect(app.messages.value).toEqual([
       expect.objectContaining({ content: '你好', role: 'user', status: 'done' }),
+      expect.objectContaining({ content: '你好，我在。', role: 'assistant', status: 'done' }),
+    ])
+
+    app.draftMessage.value = '继续'
+    await app.sendMessage()
+    expect(app.messages.value.slice(2)).toEqual([
+      expect.objectContaining({ content: '继续', role: 'user', status: 'done' }),
       expect.objectContaining({ content: '你好，我在。', role: 'assistant', status: 'done' }),
     ])
   })

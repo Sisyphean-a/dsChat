@@ -263,10 +263,6 @@ export function useChatApp() {
     const target = activeChatConfig.value
     if (!messages.value.length) return true
     const previous = messages.value.at(-1)?.source
-    if (!URL.canParse(target.baseUrl)) {
-      lastError.value = '请检查当前模型的服务地址。'
-      return false
-    }
     const destination = replySource(target)
     if (previous && sameDestination(previous, destination)) return true
     return window.confirm(`将把当前会话的历史上下文发送至 ${target.label}（${destination.origin}），是否继续？`)
