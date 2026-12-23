@@ -2,9 +2,9 @@ import type { ChatMessage, ConversationDoc } from '../types/chat'
 
 export interface ConversationRecoveryResult {
   conversations: ConversationDoc[]
-  /** 远程独有、本地没有的会话数。 */
+  changed: ConversationDoc[]
   recoveredConversations: number
-  /** 补进本地的消息条数。 */
+  /** 补进本地或从流式恢复为终态的消息条数。 */
   recoveredMessages: number
 }
 
@@ -37,7 +37,7 @@ export function mergeRecoveredConversations(
 ): ConversationRecoveryResult {
   const localById = new Map(local.map((conversation) => [conversation.id, conversation]))
   const merged: ConversationDoc[] = []
-  let recoveredConversations = 0
+  const changed: ConversationDoc[] = []
   let recoveredMessages = 0
 
   for (const conversation of local) {
@@ -47,49 +47,52 @@ export function mergeRecoveredConversations(
       continue
     }
     const result = mergeConversation(conversation, remoteConversation)
-    merged.push(result.conversation)
-    if (result.addedMessages > 0) {
-      recoveredConversations += 1
-      recoveredMessages += result.addedMessages
+    merged.push(result.count ? result.conversation : conversation)
+    if (result.count > 0) {
+      changed.push(result.conversation)
+      recoveredMessages += result.count
     }
   }
 
   for (const conversation of remote) {
     if (localById.has(conversation.id)) continue
     merged.push(conversation)
-    recoveredConversations += 1
+    changed.push(conversation)
     recoveredMessages += conversation.messages.length
   }
 
-  return { conversations: merged, recoveredConversations, recoveredMessages }
+  return { conversations: merged, changed, recoveredConversations: changed.length, recoveredMessages }
 }
 
 function mergeConversation(
   local: ConversationDoc,
   remote: ConversationDoc,
-): { conversation: ConversationDoc; addedMessages: number } {
+): { conversation: ConversationDoc; count: number } {
   const localMessages = new Map(local.messages.map((message, index) => [messageKey(message, index), message]))
   const messages = [...local.messages]
-  let addedMessages = 0
+  let count = 0
 
   remote.messages.forEach((message, index) => {
     const key = messageKey(message, index)
     const existing = localMessages.get(key)
     if (!existing) {
       messages.push(message)
-      addedMessages += 1
+      count += 1
       return
     }
     const result = preferTerminalMessage(existing, message)
     if (result !== existing) {
       const position = messages.findIndex((item, itemIndex) => item.id === existing.id
         && messageKey(item, itemIndex) === key)
-      if (position >= 0) messages[position] = result
+      if (position >= 0) {
+        messages[position] = result
+        count += 1
+      }
     }
   })
 
   return {
-    addedMessages,
+    count,
     conversation: {
       ...local,
       title: local.title.trim() ? local.title : remote.title,

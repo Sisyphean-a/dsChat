@@ -1,21 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { buildDefaultProviderSettings, getProviderDefaultModelValues } from './providers'
+import { buildDefaultSettings, createAddedModelDraft } from './providers'
 
-describe('provider model presets', () => {
-  it('exposes the current stable model presets and selects the first as default', () => {
-    const expectedModels = {
-      deepseek: ['deepseek-v4-pro', 'deepseek-flash'],
-      kimi: ['kimi-k3', 'kimi-k2.7-code', 'kimi-k2.7-code-highspeed', 'kimi-k2.6'],
-      minimax: ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash'],
-      openai: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
-    } as const
+describe('默认模型', () => {
+  it('仅 DeepSeek 预置模型并默认选中第一项', () => {
+    expect(buildDefaultSettings().deepseek).toMatchObject({
+      model: 'deepseek-v4-pro',
+      modelOptions: ['deepseek-v4-pro', 'deepseek-flash'],
+    })
+  })
 
-    for (const [provider, models] of Object.entries(expectedModels)) {
-      expect(getProviderDefaultModelValues(provider as keyof typeof expectedModels)).toEqual(models)
-      expect(buildDefaultProviderSettings(provider as keyof typeof expectedModels).model).toBe(models[0])
-    }
-
-    expect(buildDefaultProviderSettings('kimi').capabilities.imageInput).toBe(true)
-    expect(buildDefaultProviderSettings('minimax').capabilities.imageInput).toBe(true)
+  it.each(['kimi', 'minimax', 'openai', 'custom'] as const)('新增 %s 时不预选或启用模型', provider => {
+    expect(createAddedModelDraft(provider, [])).toMatchObject({ model: '', modelOptions: [] })
   })
 })

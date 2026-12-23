@@ -1,5 +1,5 @@
 import { getThinkingOptions } from './thinking'
-import { findModelProfile, getProviderProfile, type ImageInputPolicy } from './providerProfiles'
+import { findModelProfile, getProviderProfile, modelAllowsImageInput } from './providerProfiles'
 import type {
   ActiveProviderSettings,
   ProviderCapabilities,
@@ -20,11 +20,11 @@ export function getSupportedProviderProtocols(provider: ProviderId): ProviderCap
 export function getDefaultProviderCapabilities(provider: ProviderId, model = ''): ProviderCapabilities {
   const profile = getProviderProfile(provider)
   return {
-    imageInput: resolveModelImageInput(provider, model, profile.capabilities.imageInput),
-    nativeWebSearch: profile.capabilities.nativeWebSearch,
+    imageInput: modelAllowsImageInput(provider, model),
+    nativeWebSearch: false,
     protocol: profile.capabilities.protocol,
-    reasoning: profile.capabilities.reasoning,
-    toolCalling: profile.capabilities.toolCalling,
+    reasoning: true,
+    toolCalling: profile.capabilities.protocol === 'chat_completions',
   }
 }
 
@@ -35,46 +35,13 @@ export function normalizeProviderCapabilities(
 ): ProviderCapabilities {
   const profile = getProviderProfile(provider)
   const defaults = getDefaultProviderCapabilities(provider, model)
-  const normalized = {
-    ...defaults,
-    ...(capabilities ?? {}),
-  }
-  if (!profile.protocols.includes(normalized.protocol)) {
-    normalized.protocol = defaults.protocol
-  }
-  normalized.imageInput = resolveImageInput(
-    profile.imageInputPolicy,
-    normalized.imageInput,
-    defaults.imageInput,
-  )
-  return normalized
+  const protocol = capabilities?.protocol && profile.protocols.includes(capabilities.protocol)
+    ? capabilities.protocol : defaults.protocol
+  return { ...defaults, protocol, toolCalling: protocol === 'chat_completions' }
 }
 
 export function resolveProviderProtocol(settings: ProviderSettings): ProviderCapabilities['protocol'] {
   return settings.capabilities.protocol
-}
-
-/**
- * Rule: 协议决定哪些能力可用——Responses 不支持本地工具调用，Chat Completions 不支持原生联网；
- * 切换协议时同步关闭不再生效的能力。
- */
-export function applyCapabilityEdit(
-  capabilities: ProviderCapabilities,
-  field: keyof ProviderCapabilities,
-  value: ProviderCapabilities[keyof ProviderCapabilities],
-): ProviderCapabilities {
-  const next = { ...capabilities, [field]: value } as ProviderCapabilities
-  if (field !== 'protocol') {
-    return next
-  }
-
-  if (next.protocol === 'responses') {
-    next.toolCalling = false
-  }
-  if (next.protocol === 'chat_completions') {
-    next.nativeWebSearch = false
-  }
-  return next
 }
 
 export function providerSupportsImageInput(settings: ActiveProviderSettings): boolean {
@@ -82,8 +49,7 @@ export function providerSupportsImageInput(settings: ActiveProviderSettings): bo
     return false
   }
 
-  return settings.provider !== 'kimi'
-    || (findModelProfile(settings.provider, settings.model)?.supportsImageInput ?? true)
+  return modelAllowsImageInput(settings.provider, settings.model)
 }
 
 export function createImageInputUnsupportedMessage(provider: ProviderId, label: string): string {
@@ -104,6 +70,7 @@ export function shouldIncludeProviderRequestTemperature(
     return false
   }
 
+  if (thinkingLevel === 'auto' && !findModelProfile(provider, settings.model)) return false
   if (provider !== 'deepseek') {
     return true
   }
@@ -130,34 +97,7 @@ export function providerSupportsToolCalling(settings: ProviderSettings): boolean
 }
 
 export function providerSupportsNativeWebSearch(settings: ActiveProviderSettings): boolean {
-  return settings.provider === 'openai'
-    && settings.capabilities.protocol === 'responses'
-    && settings.capabilities.nativeWebSearch
-    && supportsOpenAiNativeWebSearchModel(settings.model)
-}
-
-export function supportsOpenAiNativeWebSearchModel(model: string): boolean {
-  return findModelProfile('openai', model)?.supportsNativeWebSearch === true
-}
-
-function resolveImageInput(
-  policy: ImageInputPolicy,
-  configured: boolean,
-  modelDefault: boolean,
-): boolean {
-  if (policy === 'follow-model') {
-    return modelDefault
-  }
-
-  if (policy === 'veto-model') {
-    return configured && modelDefault
-  }
-
-  return configured
-}
-
-function resolveModelImageInput(provider: ProviderId, model: string, fallback: boolean): boolean {
-  return findModelProfile(provider, model)?.supportsImageInput ?? fallback
+  return settings.capabilities.protocol === 'responses' && settings.capabilities.nativeWebSearch
 }
 
 function modelSupportsTemperature(provider: ProviderId, model: string): boolean {

@@ -1,417 +1,121 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useModelCatalog } from '../composables/useModelCatalog'
+import type { ProviderSettings } from '../types/chat'
 
 const props = defineProps<{
-  allowManage: boolean
+  configId: string
   disabled: boolean
-  modelValue: string
-  options: string[]
-  placeholder?: string
+  settings: ProviderSettings
 }>()
-
 const emit = defineEmits<{
   addOption: [value: string]
   renameOption: [payload: { from: string; to: string }]
   removeOption: [value: string]
   select: [value: string]
 }>()
-
-const rootRef = ref<HTMLElement | null>(null)
-const isOpen = ref(false)
-const draftOption = ref('')
-const editingFrom = ref<string | null>(null)
-
-const normalizedOptions = computed(() => {
-  const visited = new Set<string>()
-  const normalized: string[] = []
-
-  for (const item of props.options) {
-    const value = item.trim()
-    if (!value || visited.has(value)) {
-      continue
-    }
-
-    visited.add(value)
-    normalized.push(value)
-  }
-
-  return normalized
+const { catalog, error, pending, ready, open, load, close } = useModelCatalog(() => ({
+  configId: props.configId, baseUrl: props.settings.baseUrl, apiKey: props.settings.apiKey,
+}))
+const query = ref('')
+const editing = ref('')
+const enabled = computed(() => new Set([...props.settings.modelOptions, props.settings.model].filter(Boolean)))
+const available = computed(() => new Set(catalog.value?.ids))
+const models = computed(() => {
+  const term = editing.value ? '' : query.value.trim().toLowerCase()
+  // 勾选时保持远端列表顺序，避免连续选择时条目跳动。
+  const manual = [...enabled.value].filter(id => !available.value.has(id))
+  return [...manual, ...available.value].filter(id => id.toLowerCase().includes(term))
 })
 
-function togglePanel(): void {
-  if (props.disabled) {
-    return
+function reset() {
+  query.value = ''
+  editing.value = ''
+}
+watch(open, reset)
+
+function submit() {
+  const id = query.value.trim()
+  if (!id || props.disabled) return
+  if (editing.value) {
+    emit('renameOption', { from: editing.value, to: id })
+  } else if (!enabled.value.has(id)) {
+    emit('addOption', id)
   }
-
-  isOpen.value = !isOpen.value
+  reset()
 }
-
-function openPanel(): void {
-  if (!props.disabled) {
-    isOpen.value = true
-  }
-}
-
-function selectModel(model: string): void {
-  emit('select', model)
-  isOpen.value = false
-}
-
-function submitOption(): void {
-  if (!props.allowManage) {
-    return
-  }
-
-  const value = draftOption.value.trim()
-  if (!value) {
-    return
-  }
-
-  if (editingFrom.value) {
-    const from = editingFrom.value
-    emit('renameOption', { from, to: value })
-    if (props.modelValue === from) {
-      emit('select', value)
-    }
-    clearDraft()
-    return
-  }
-
-  emit('addOption', value)
-  emit('select', value)
-  clearDraft()
-}
-
-function removeOption(model: string): void {
-  if (editingFrom.value === model) {
-    clearDraft()
-  }
-  emit('removeOption', model)
-}
-
-function editOption(model: string): void {
-  if (!props.allowManage) {
-    return
-  }
-
-  editingFrom.value = model
-  draftOption.value = model
-}
-
-function updateModel(event: Event): void {
-  emit('select', (event.target as HTMLInputElement).value)
-}
-
-function closeOnOutside(event: MouseEvent): void {
-  if (!rootRef.value || rootRef.value.contains(event.target as Node)) {
-    return
-  }
-
-  isOpen.value = false
-  clearDraft()
-}
-
-function clearDraft(): void {
-  draftOption.value = ''
-  editingFrom.value = null
-}
-
-onMounted(() => {
-  document.addEventListener('click', closeOnOutside)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', closeOnOutside)
-})
 </script>
 
 <template>
-  <div ref="rootRef" class="model-picker" :class="{ disabled: props.disabled, open: isOpen }">
+  <div class="model-picker">
     <div class="picker-trigger">
-      <input
-        class="picker-input"
-        :disabled="props.disabled"
-        :placeholder="props.placeholder ?? '输入模型 ID'"
-        :value="props.modelValue"
-        type="text"
-        @focus="openPanel"
-        @input="updateModel"
-      />
-      <button class="picker-toggle" type="button" :disabled="props.disabled" @click="togglePanel">
-        <svg class="picker-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="6 9 12 15 18 9"></polyline>
-        </svg>
+      <select aria-label="默认模型" :value="settings.model" :disabled="disabled" @change="emit('select', ($event.target as HTMLSelectElement).value)">
+        <option v-if="!settings.model" value="" disabled>请在「管理模型」中获取或添加</option>
+        <option v-for="id in enabled" :key="id" :value="id">{{ id }}</option>
+      </select>
+      <button type="button" class="capability-toggle" :aria-expanded="open" :disabled="disabled" @click="open ? close() : load()">
+        {{ open ? '完成' : '管理模型' }}
       </button>
     </div>
-
-    <transition name="picker-fade">
-      <div v-if="isOpen" class="picker-panel">
-        <div v-if="props.allowManage" class="picker-manage">
-          <input
-            v-model="draftOption"
-            class="picker-manage-input"
-            :placeholder="editingFrom ? '编辑模型 ID' : '新增模型 ID'"
-            type="text"
-            @keydown.enter.prevent="submitOption"
-          />
-          <div class="picker-manage-actions">
-            <button class="picker-manage-button" type="button" @click="submitOption">
-              {{ editingFrom ? '保存' : '添加' }}
-            </button>
-            <button
-              v-if="editingFrom"
-              class="picker-manage-cancel"
-              type="button"
-              @click="clearDraft"
-            >
-              取消
-            </button>
-          </div>
-        </div>
-
-        <div v-if="normalizedOptions.length" class="picker-options">
-          <div
-            v-for="option in normalizedOptions"
-            :key="option"
-            class="picker-option"
-            :class="{ active: option === props.modelValue }"
-          >
-            <button class="picker-option-main" type="button" @click="selectModel(option)">
-              <strong>{{ option }}</strong>
-            </button>
-            <div v-if="props.allowManage" class="picker-option-actions">
-              <button
-                class="picker-option-edit"
-                type="button"
-                @click.stop="editOption(option)"
-              >
-                编辑
-              </button>
-              <button
-                class="picker-option-remove"
-                type="button"
-                @click.stop="removeOption(option)"
-              >
-                删除
-              </button>
-            </div>
-          </div>
-        </div>
-        <div v-else class="picker-empty">暂无模型</div>
+    <fieldset v-if="open" class="catalog" :disabled="disabled" aria-label="管理模型">
+      <div class="catalog-head">
+        <span>已启用 {{ enabled.size }}<template v-if="catalog"> · {{ settings.apiKey.trim() ? '发现' : '公开目录' }} {{ available.size }}</template></span>
+        <button type="button" :disabled="pending || !ready" @click="load(true)">{{ pending ? '获取中…' : '刷新列表' }}</button>
       </div>
-    </transition>
+      <span v-if="!ready">填写服务地址后可获取列表，也可手动添加。</span>
+      <span v-if="error" role="alert">{{ error }}{{ catalog ? ' 仍显示上次获取的列表。' : ' 可手动添加模型。' }}</span>
+      <div class="catalog-search">
+        <input v-model="query" :placeholder="editing ? '编辑模型 ID' : '搜索或输入模型 ID'" aria-label="模型 ID" @keydown.enter.prevent="submit" @keydown.esc.stop="reset" />
+        <button type="button" :disabled="!query.trim() || (!editing && enabled.has(query.trim()))" @click="submit">{{ editing ? '保存' : '添加' }}</button>
+        <button v-if="editing" type="button" @click="reset">取消</button>
+      </div>
+      <div class="catalog-list">
+        <div v-for="id in models" :key="id" class="catalog-row">
+          <label>
+            <input type="checkbox" :checked="enabled.has(id)" :disabled="id === settings.model || !!editing"
+              @change="enabled.has(id) ? emit('removeOption', id) : emit('addOption', id)" />
+            <code>{{ id }}</code>
+          </label>
+          <span v-if="id === settings.model" title="先切换默认模型再取消启用">默认</span>
+          <span v-if="catalog && !available.has(id)" title="当前接口未列出，仍可手动使用">未列出</span>
+          <button v-if="enabled.has(id) && !available.has(id)" type="button" :aria-label="`编辑 ${id}`" @click="editing = id; query = id">编辑</button>
+        </div>
+        <span v-if="!models.length && !pending">{{ query ? '没有匹配项，可按完整 ID 添加。' : '暂无模型' }}</span>
+      </div>
+    </fieldset>
   </div>
 </template>
 
 <style scoped>
-.picker-fade-enter-active,
-.picker-fade-leave-active {
-  transition: opacity 160ms ease, transform 160ms ease;
-}
-
-.picker-fade-enter-from,
-.picker-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-6px);
-}
-
-.model-picker {
-  position: relative;
-  width: 100%;
-}
-
-.picker-trigger {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr auto;
+.model-picker { min-width: 0; width: 100%; }
+.picker-trigger, .catalog-head, .catalog-row, .catalog-search, .catalog-row label {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 6px 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-soft);
-  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease, box-shadow 160ms ease;
-}
-
-.picker-trigger:hover,
-.model-picker.open .picker-trigger {
-  border-color: rgba(16, 163, 127, 0.28);
-  background: var(--bg-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 8px 18px rgba(16, 163, 127, 0.08);
-}
-
-.picker-input {
-  width: 100%;
+  gap: 8px;
   min-width: 0;
-  border: none;
-  background: transparent;
-  color: var(--text);
-  font-size: 0.78rem;
-  font-weight: 600;
-  font-family: var(--font-mono);
-  outline: none;
 }
-
-.picker-input::placeholder {
-  color: var(--text-muted);
-}
-
-.picker-toggle {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+.picker-trigger select, .catalog-search input, .catalog-row label { flex: 1; min-width: 0; }
+.catalog {
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 10px;
   display: grid;
-  place-items: center;
-  color: var(--text-muted);
-}
-
-.picker-arrow {
-  transition: transform 160ms ease;
-}
-
-.model-picker.open .picker-arrow {
-  transform: rotate(180deg);
-}
-
-.picker-panel {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(100% + 8px);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg);
-  box-shadow: var(--panel-shadow);
-  z-index: 20;
-}
-
-.picker-manage {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
-}
-
-.picker-manage-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.picker-manage-input {
-  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-soft);
-  color: var(--text);
-  padding: 6px 8px;
   font-size: 0.75rem;
-  outline: none;
-  font-family: var(--font-mono);
-}
-
-.picker-manage-button {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0 10px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text);
-  background: var(--bg-soft);
-}
-
-.picker-manage-cancel {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0 8px;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  height: 30px;
-}
-
-.picker-options {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 180px;
-  overflow: auto;
-}
-
-.picker-option {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
-  align-items: center;
-  border-radius: 9px;
-  background: transparent;
-}
-
-.picker-option-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 9px;
-  border-radius: 9px;
-  text-align: left;
-  transition: background 150ms ease, transform 150ms ease;
-}
-
-.picker-option strong {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.picker-option:hover .picker-option-main,
-.picker-option.active .picker-option-main {
-  background: var(--bg-hover);
-  transform: translateY(-1px);
-}
-
-.picker-option-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.picker-option-edit,
-.picker-option-remove {
-  padding: 0 6px;
-  font-size: 0.7rem;
-  border-radius: 6px;
-  height: 24px;
-}
-
-.picker-option-edit {
   color: var(--text-muted);
 }
-
-.picker-option-edit:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.picker-option-remove {
-  color: var(--danger);
-}
-
-.picker-option-remove:hover {
-  background: rgba(239, 68, 68, 0.1);
-}
-
-.picker-empty {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  text-align: center;
-  padding: 8px 0;
-}
-
-.disabled .picker-trigger {
-  opacity: 0.7;
-}
+.catalog-head { justify-content: space-between; }
+.catalog button { color: var(--accent-strong); white-space: nowrap; }
+.catalog button:disabled { opacity: .5; }
+.catalog [role="alert"] { color: var(--danger); overflow-wrap: anywhere; }
+.catalog-list { max-height: 210px; overflow: auto; }
+.catalog-row { padding: 5px 2px; }
+.catalog-row:hover { background: var(--bg-hover); }
+.catalog-row label { cursor: pointer; color: var(--text); }
+.catalog-row code { overflow-wrap: anywhere; }
+.catalog-row input { flex: none; accent-color: var(--accent); }
 </style>

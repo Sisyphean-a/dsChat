@@ -39,7 +39,7 @@ src/
 - uTools 的划词入口 `ask-ds` 使用 `over` 命令；进入参数中的选中文本只会填入草稿第二行起的三反引号代码块，首行留给用户补充问题，光标定位在首行，绝不自动发送。
 - 正式对话与快捷面板复用 `modelSelection.ts` 和 Provider 流。正式回合由 `chatAppReplyLifecycle.ts` 记录来源，`chatAppTurnPlan.ts` 按目标模型筛选上下文；切换与确认规则见[会话与持久化](../../requirements/CONTEXT.md#会话与持久化)。
 - `plugin.json` 仅声明静态主入口和“问问 ds”。`services/quickFeatures.ts` 在首次打开插件及保存设置后按 `quickEntries.utools` 增删动态功能；静态声明的入口无法通过 `removeFeature` 移除。
-- `useQuickTask.ts` 处理 `quick-translate`、`quick-polish`、`quick-summary`、`quick-explain` 的临时输入、流式结果和中止。快捷任务不走自动标题、工具或记忆链路；显式转入时才复用会话持久化，不重复请求。
+- `useQuickTask.ts` 处理 `quick-translate`、`quick-polish`、`quick-summary`、`quick-explain` 的临时输入、流式结果和中止。快捷翻译含汉字且不含假名或谚文时默认译成英语，否则译成简体中文；手选目标语言优先，清空输入或重新打开后恢复自动选择。只对独立的下划线、连字符或驼峰标识符拆词译意，保留选文和转入会话的原文；句中代码及占位符不拆。快捷任务不走自动标题或工具链路；显式转入时才复用会话持久化，不重复请求。
 - 普通对话由首个用户消息创建会话；标题先使用默认值，随后由独立的非流式请求异步更新。
 - `useMessageListAutoScroll.ts` 用显式状态机处理用户上滚后的自动滚动锁定；不要在组件中临时滚动到底部。
 - 回答策略：`systemPrompt.ts` 以随手查询为主，默认直接给出答案或成品，普通对话用 Markdown，不随模型分级或常驻组件示例。图片和工具指引按本轮能力注入；明确要求绘图、可视化或纯展示重排时才补充精简 OpenUI 示例，不为判断意图追加请求。`useQuickTask.ts` 独立生成纯文本指令，便于整段复制，转入对话时不混入内部指引。
@@ -53,40 +53,30 @@ src/
 
 `services/utools.ts` 始终先保存本地副本：
 
-- 浏览器预览只读写 `localStorage`。
+- 浏览器预览只读写 `localStorage`。uTools 中 `services/localDocStorage.ts` 经 `preload.js` 将文档按 ID 原子替换到 `getPluginLocalDataPath()/documents/`，不依赖安装版本对应的页面存储。文件缺失时才迁移仍可读的 `dsChat/doc/` 旧记录，回读一致后移除旧键；文件读写错误不可当作空库。
 - uTools 的 `local-only` 不上传任何内容；`settings-only` 只同步设置；`all-data` 同步设置、会话和恢复用 session。
 - 设置本地缺失时才从远端恢复并回写本地；切出 `all-data` 时清理远端会话和 session。
 
 `utoolsHostLifecycle.ts` 只在 uTools 环境注册宿主回调：初始化完成前收到的进入事件先缓存、就绪后补发；进入时恢复上次会话，并把 `ask-ds` 划词写成草稿代码块（`utils/askDsPayload.ts`）；离开时中断进行中的回复并记录离开时间。再次进入时仅在“对话”设置的会话恢复时长内恢复上次会话，超时后从新会话开始。
 
-“对话”设置里的“恢复历史记录”是只读导入：`services/conversationRecovery.ts` 把 uTools 数据库中的 `conversation/*` 与本地按会话 id、消息 id 取并集，只写本地副本，不改变上传模式、不写远端；已有消息以本地为准，仅当本地还是流式而远端是终态时采用远端。
+“对话”设置仅在有可补回会话或出错时显示恢复入口；扫描失败后的重试只重新检查，确认后才导入。恢复历史记录是只读导入：`services/conversationRecovery.ts` 把 uTools 数据库中的 `conversation/*` 与本地按会话 id、消息 id 取并集，只写本地副本，不改变上传模式、不写远端；已有消息以本地为准，仅当本地还是流式而远端是终态时采用远端，即便消息总数不变也要计入恢复并落盘。它不能找回已不可读且未同步的旧页面数据。
 
 ### 使用统计
 
 `services/usageStatistics.ts` 解析 DeepSeek usage、校验累计文档并串行写入 `localDocStorage`，不经过云同步服务。`providerStream.ts` 与 `providerCompletion.ts` 每次请求结束通知用量，工具轮继续消费尾部 usage；`toolExecution.ts` 在实际执行前通知工具名。`useChatApp.ts` 接线到统计存储，将状态与错误传给设置统计页。统计口径见[本机使用统计](../../requirements/CONTEXT.md#本机使用统计)。
 
-### 长期记忆
-
-`services/memory/` 是独立的本地记忆层，不读写会话文档，也不进入 uTools 同步数据库：
-
-- `storage.ts`：优先写入 preload 暴露的 `utools.getPluginLocalDataPath()` 目录（`memory/events.jsonl`、`memory/state.json`、`memory/backup/`）；浏览器预览降级到 `localStorage`，再降级到内存。设置页“记忆”展示当前存储类型与路径。
-- `project.ts`：记忆事件是只增日志，事实视图由事件投影得到；同 `kind + subject` 去重，同键异文让旧值失效并保留历史，不做物理删除。
-- `extract.ts`：回合结束后按间隔调用非流式模型抽取，严格校验 JSON 并过滤密钥类内容；解析失败整批丢弃。
-- `retrieve.ts` / `prompt.ts`：按中文 2-gram 词法命中、重要度、新近度和使用次数打分，只注入命中项；钉住项最多补两条，渲染成 system prompt 段落。
-- `composables/useMemory.ts`：串行执行；失败只记录错误、不推进已观察位置。
-
-记忆开关与抽取间隔属于 `SettingsForm.memory`，随设置保存。自动抽取使用刚完成回合的模型快照，不随下一次模型切换而改变。
-
 ### 设置与 Provider
 
-`SettingsForm` 由 `chatAppSettings.ts` 规范化，旧持久化形状通过 `settingsDocMigration.ts` 迁移。全局系统提示词属于设置，不从属于单一 Provider。DeepSeek 是内置默认配置；OpenAI、Kimi、MiniMax 与 custom 作为可添加配置。每份 Provider 设置都包含模型、地址、密钥、温度、思考等级与能力开关。
+`SettingsForm` 由 `chatAppSettings.ts` 规范化，旧持久化形状通过 `settingsDocMigration.ts` 迁移。全局系统提示词属于设置，不从属于单一 Provider。DeepSeek 是内置默认配置；OpenAI、Kimi、MiniMax 与 custom 作为可添加配置。每份 Provider 设置都包含模型、地址、密钥、温度、思考等级和协议。多协议用分段按钮切换，单协议不显示选项；不再展示逐项能力开关。
 
-Provider 与模型事实集中在 `constants/providerProfiles.ts`；新增或调整模型时只改画像并同步适配器与测试：
+模型目录与能力分离。打开“管理模型”时，`useModelCatalog.ts` 读取本机缓存，缺失或达到 24 小时才请求 `services/modelCatalog.ts` 的 OpenAI 兼容列表，也可手动刷新。目录请求未填密钥时匿名发送（不带认证头或 Cookie），有密钥时使用 Bearer；公开目录不代表账号调用权限。编辑地址或密钥立即取消旧请求并隔离结果，重新打开管理时按新配置加载，不能在输入过程中发送凭据。不可用的目录不阻止手动添加，刷新失败保留同一连接的上次成功结果。`modelSelection.ts` 只使用已启用模型与当前选择，不把整个目录同步到设置。
 
-- `constants/providerProfiles.ts`：Provider 可选协议、能力默认值、图片输入策略、温度范围、模型表（预设标记、非预设模型、前缀族）与模型别名、思考档案（可选等级、默认等级、请求形状）。
-- `constants/providers.ts`：Provider 展示信息（名称、文档、占位符、默认 Base URL）与设置草稿；默认模型与默认能力来自画像。
+内置推荐与能力事实集中在 `constants/providerProfiles.ts`；仅新增模型 ID 无需改动档案，新增特殊能力或协议时同步适配器与测试：
+
+- `constants/providerProfiles.ts`：Provider 可选协议、能力默认值、图片输入策略、温度范围、模型能力表（精确型号、前缀族）与模型别名、思考档案（可选等级、请求形状）。
+- `constants/providers.ts`：Provider 展示信息（名称、文档、占位符、默认 Base URL）与设置草稿；仅 DeepSeek 从画像生成预置模型；其他服务商新增时不选中或启用任何模型，保存和重载不补预设。
 - `constants/providerCapabilities.ts`：能力归一化、协议互斥校正（切换协议时关闭不可用能力）、图片/联网/工具支持判断。
-- `constants/thinking.ts`：按画像生成可选思考等级与请求参数。
+- `constants/thinking.ts`：已知模型遵循画像，未收录模型按协议提供低、标准、高；自动不发送思考参数。
 - `services/ai/providerAdapter.ts`：按 `chat_completions` 或 `responses` 选择适配器。
 
 模型 ID 解析忽略大小写并先按别名归一到当前模型；别名只影响能力与参数解析，不改写已保存的模型 ID。
@@ -113,12 +103,12 @@ DeepSeek 网页工具的密钥复用、搜索优先级及官方接口边界见[�
 ## 关键不变量
 
 - Provider 请求、流式事件和工具执行必须分别位于 `services/ai/` 与 `services/tools/`；UI 与 composable 不得拼接协议请求。
-- Provider 与模型的能力、协议、思考等级、温度与默认模型只能来自 `constants/providerProfiles.ts`；不得在设置归一化、界面或适配器中重复硬编码，也不得从模型名称猜测能力。
+- 厂商特殊参数、可选协议和已知模型限制由 `constants/providerProfiles.ts` 声明；未知模型用协议通用能力，不按名称猜测。
 - 本回合工具只由 `services/tools/toolRegistry.ts` 的 `getTurnTools` 解析；`toolOrchestrator` 只执行传入的工具与执行上下文。
 - 回复请求的附件筛选和图片能力描述必须读取 `AiTool` 元数据；工具名称（包括 `qwen_` 名称）只作为模型协议标识，不得用于路由或执行策略判断。
 - 标题生成不得把图片 Data URL 或图片附件直接交给文本标题模型；图片问题优先从用户文字生成标题，标题模型输出拒答或请求补充内容时必须回退为稳定的本地标题。
 - 回复启动时快照 Provider 配置、思考等级、工具设置与全局系统提示词；后续编辑设置不能改变正在进行的回复。动态提示词不得暴露图片 Data URL 或其他内部附件内容。
-- 工具总开关开启时，必须至少有一个内置工具，且当前配置必须支持本地工具调用，或是支持原生联网的 Responses 配置；不支持时在发送前报错。实际本地工具轮次只在前者运行。
+- `useChatApp.ts` 按会话和模型维护临时联网选择，搜索可用时默认开启，切换会话或模型后按可用性重置。关闭时剔除 DeepSeek 搜索和 Tavily，保留已授权的非搜索工具。Responses 不运行本地工具；仅在开启联网后由 `chatAppRequestPreparation.ts` 将原生联网标记写入本次请求快照，不读取旧配置中的联网开关。
 - 所有 Provider、Tavily 和阿里云 Qwen 外部服务地址必须使用 HTTPS，且不得在 URL 中携带用户名或密码；Qwen 图片工具基础地址可填写至 `/compatible-mode/v1`，运行时自动追加 `/chat/completions`，也兼容完整 endpoint；图片 Data URL 在 Qwen 工具和 Provider 序列化边界都要校验类型、Base64 格式和大小。
 - 当前 Provider 不支持直接图片输入时，Provider 消息必须剥离图片附件；若当前回合提供了阿里云 Qwen 图片工具，则优先走 Qwen 工具轮次并始终剥离 Provider 图片附件，原始附件仅通过工具执行上下文保留。Qwen 请求使用 HTTPS、非流式 `qwen3-vl-flash` 视觉接口；工具执行遵循统一中止信号，用户可通过停止结束本轮，执行失败按统一工具失败规则作为工具结果回传模型。
 - 本地工具调用按照单轮顺序执行；单次工具执行失败（外部服务、传输错误或工具自身参数校验失败）不终止本轮，失败原因作为工具结果回传模型并保留失败轨迹；模型给出的工具参数无法解析、同一签名重复出现、未知工具或空最终回答均应显式失败。

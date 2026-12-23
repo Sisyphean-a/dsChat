@@ -11,7 +11,6 @@ import {
 import { normalizeThinkingLevel } from '../constants/thinking'
 import { findModelProfile, getProviderProfile } from '../constants/providerProfiles'
 import { normalizeQuickEntries } from '../constants/quickTasks'
-import { normalizeMemorySettings } from '../constants/memory'
 import {
   DEFAULT_UTOOLS_SESSION_IDLE_TIMEOUT_MINUTES,
   DEFAULT_UTOOLS_UPLOAD_MODE,
@@ -35,9 +34,6 @@ import {
   normalizeToolSettings,
 } from './chatAppToolSettings'
 
-const OPENAI_MODEL_REPLACEMENTS: Record<string, string> = {
-  'gpt-5-search-api': 'gpt-5.5',
-}
 
 export function normalizeSettings(currentSettings: SettingsForm): SettingsForm {
   const customModels = normalizeCustomModels(currentSettings.customModels)
@@ -47,7 +43,6 @@ export function normalizeSettings(currentSettings: SettingsForm): SettingsForm {
     customModels,
     deepseek: normalizeProviderSettings('deepseek', currentSettings.deepseek),
     fontSize: normalizeFontSize(currentSettings.fontSize),
-    memory: normalizeMemorySettings(currentSettings.memory),
     quickEntries: normalizeQuickEntries(currentSettings.quickEntries),
     systemPrompt: normalizeSystemPrompt(currentSettings.systemPrompt),
     toolSettings: normalizeToolSettings(currentSettings.toolSettings),
@@ -200,21 +195,8 @@ function normalizeProviderSettings(
   incomingSettings?: Partial<ProviderSettings>,
 ): ProviderSettings {
   const defaults = buildDefaultProviderSettings(provider)
-  const rawModel = incomingSettings?.model === undefined
-    ? defaults.model
-    : incomingSettings.model.trim()
-  const model = normalizeProviderModel(provider, rawModel, defaults.model)
-  const normalizedModelOptions = normalizeProviderModelOptions(
-    provider,
-    normalizeModelOptions(incomingSettings?.modelOptions, defaults.modelOptions),
-  )
-  const previous = getProviderProfile(provider).models.filter(item => item.previousPreset)
-  // 只更新未定制的旧预设列表，不覆盖用户增删的选项或当前模型。
-  const unchanged = previous.length > 0 && previous.length === normalizedModelOptions.length
-    && previous.every((item, index) => item.value === normalizedModelOptions[index])
-  const modelOptions = provider === DEFAULT_CONFIG_ID
-    ? defaults.modelOptions
-    : ensureModelOption(unchanged ? defaults.modelOptions : normalizedModelOptions, model)
+  const model = incomingSettings?.model?.trim() ?? defaults.model
+  const modelOptions = ensureModelOption(normalizeModelOptions(incomingSettings?.modelOptions, defaults.modelOptions), model)
 
   const capabilities = normalizeProviderCapabilities(provider, incomingSettings?.capabilities, model)
   return {
@@ -225,43 +207,11 @@ function normalizeProviderSettings(
     capabilities,
     model,
     modelOptions,
-    reasoningLevel: normalizeThinkingLevel(provider, model, incomingSettings?.reasoningLevel),
+    reasoningLevel: normalizeThinkingLevel(provider, model, incomingSettings?.reasoningLevel, capabilities),
     temperature: normalizeTemperature(provider, model, incomingSettings?.temperature),
   }
 }
 
-function normalizeProviderModel(provider: ProviderId, model: string, fallback: string): string {
-  if (provider !== 'openai') {
-    return model
-  }
-
-  return OPENAI_MODEL_REPLACEMENTS[model] ?? fallbackIfEmpty(model, fallback)
-}
-
-function normalizeProviderModelOptions(provider: ProviderId, options: string[]): string[] {
-  if (provider !== 'openai') {
-    return options
-  }
-
-  const normalized: string[] = []
-  const seen = new Set<string>()
-
-  for (const item of options) {
-    const replaced = OPENAI_MODEL_REPLACEMENTS[item] ?? item
-    if (!replaced || seen.has(replaced)) {
-      continue
-    }
-
-    seen.add(replaced)
-    normalized.push(replaced)
-  }
-
-  return normalized
-}
-
-function fallbackIfEmpty(model: string, fallback: string): string {
-  return model || fallback
-}
 
 function ensureModelOption(options: string[], model: string): string[] {
   const value = model.trim()

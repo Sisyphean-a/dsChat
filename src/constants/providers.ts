@@ -18,16 +18,8 @@ import {
   DEFAULT_QWEN_IMAGE_MODEL,
 } from './tools'
 import { normalizeQuickEntries } from './quickTasks'
-import { DEFAULT_MEMORY_SETTINGS } from './memory'
-import { getDefaultThinkingLevel } from './thinking'
 import { getDefaultProviderCapabilities } from './providerCapabilities'
-import { getPresetModels, getProviderProfile } from './providerProfiles'
-
-export interface ProviderModelOption {
-  supportsImageInput: boolean
-  supportsTemperature: boolean
-  value: string
-}
+import { getProviderProfile } from './providerProfiles'
 
 export interface ProviderDefinition {
   id: ProviderId
@@ -37,7 +29,6 @@ export interface ProviderDefinition {
   apiKeyPlaceholder: string
   baseUrlDefault: string
   baseUrlPlaceholder: string
-  defaultModels: ProviderModelOption[]
 }
 
 const THEME_DEFAULT: ThemeMode = 'light'
@@ -76,7 +67,6 @@ export const PROVIDER_REGISTRY: Record<ProviderId, ProviderDefinition> = {
     apiKeyPlaceholder: 'sk-...',
     baseUrlDefault: '',
     baseUrlPlaceholder: 'https://your-api.example.com/v1',
-    defaultModels: [],
   },
   deepseek: {
     id: 'deepseek',
@@ -86,7 +76,6 @@ export const PROVIDER_REGISTRY: Record<ProviderId, ProviderDefinition> = {
     apiKeyPlaceholder: 'sk-...',
     baseUrlDefault: 'https://api.deepseek.com',
     baseUrlPlaceholder: 'https://api.deepseek.com',
-    defaultModels: createDefaultModels('deepseek'),
   },
   kimi: {
     id: 'kimi',
@@ -96,7 +85,6 @@ export const PROVIDER_REGISTRY: Record<ProviderId, ProviderDefinition> = {
     apiKeyPlaceholder: 'sk-...',
     baseUrlDefault: 'https://api.moonshot.cn/v1',
     baseUrlPlaceholder: 'https://api.moonshot.cn/v1',
-    defaultModels: createDefaultModels('kimi'),
   },
   minimax: {
     id: 'minimax',
@@ -106,7 +94,6 @@ export const PROVIDER_REGISTRY: Record<ProviderId, ProviderDefinition> = {
     apiKeyPlaceholder: 'sk-...',
     baseUrlDefault: 'https://api.minimaxi.com/v1',
     baseUrlPlaceholder: 'https://api.minimaxi.com/v1',
-    defaultModels: createDefaultModels('minimax'),
   },
   openai: {
     id: 'openai',
@@ -116,7 +103,6 @@ export const PROVIDER_REGISTRY: Record<ProviderId, ProviderDefinition> = {
     apiKeyPlaceholder: 'sk-...',
     baseUrlDefault: 'https://api.openai.com/v1',
     baseUrlPlaceholder: 'https://api.openai.com/v1',
-    defaultModels: createDefaultModels('openai'),
   },
 }
 
@@ -133,19 +119,20 @@ export function getAddableProviderDefinitions(): ProviderDefinition[] {
 }
 
 export function getProviderDefaultModelValues(provider: ProviderId): string[] {
-  return PROVIDER_REGISTRY[provider].defaultModels.map((option) => option.value)
+  return provider === 'deepseek' ? getProviderProfile(provider).models.map(model => model.value) : []
 }
 
 export function buildDefaultProviderSettings(provider: ProviderId): ProviderSettings {
   const definition = PROVIDER_REGISTRY[provider]
-  const model = definition.defaultModels[0]?.value ?? ''
+  const modelOptions = getProviderDefaultModelValues(provider)
+  const model = modelOptions[0] ?? ''
   return {
     apiKey: '',
     baseUrl: definition.baseUrlDefault,
     capabilities: getDefaultProviderCapabilities(provider, model),
     model,
-    modelOptions: getProviderDefaultModelValues(provider),
-    reasoningLevel: getDefaultThinkingLevel(provider, model),
+    modelOptions,
+    reasoningLevel: 'auto',
     temperature: getProviderProfile(provider).temperatureRange.defaultValue,
   }
 }
@@ -156,7 +143,6 @@ export function buildDefaultSettings(): SettingsForm {
     customModels: [],
     deepseek: buildDefaultProviderSettings('deepseek'),
     fontSize: FONT_SIZE_DEFAULT,
-    memory: structuredClone(DEFAULT_MEMORY_SETTINGS),
     quickEntries: normalizeQuickEntries(),
     systemPrompt: '',
     toolSettings: structuredClone(DEFAULT_TOOL_SETTINGS),
@@ -178,13 +164,6 @@ export function createAddedModelDraft(
   }
 }
 
-function createDefaultModels(provider: ProviderId): ProviderModelOption[] {
-  return getPresetModels(provider).map((model) => ({
-    supportsImageInput: model.supportsImageInput,
-    supportsTemperature: model.supportsTemperature,
-    value: model.value,
-  }))
-}
 
 function createAddedModelId(provider: AddableProviderId): string {
   const suffix = Math.random().toString(36).slice(2, 8)

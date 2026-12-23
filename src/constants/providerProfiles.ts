@@ -9,7 +9,6 @@ export type ThinkingRequestStyle =
   | 'openai-effort'
 
 export interface ModelThinkingProfile {
-  defaultLevel: ThinkingLevel
   levels: ThinkingLevel[]
   request: ThinkingRequestStyle
   /** OpenAI 极高等级的供应商写法，默认 max。 */
@@ -19,11 +18,7 @@ export interface ModelThinkingProfile {
 export interface ProviderModelProfile {
   /** 按前缀匹配同族模型 ID；精确匹配优先。 */
   prefixMatch?: boolean
-  /** 默认预设列表展示的模型；未标记的模型仍参与能力与思考解析。 */
-  preset?: boolean
-  previousPreset?: boolean
   supportsImageInput: boolean
-  supportsNativeWebSearch?: boolean
   supportsTemperature: boolean
   thinking?: ModelThinkingProfile
   value: string
@@ -37,28 +32,15 @@ export interface ProviderTemperatureRange {
 
 export interface ProviderCapabilityDefaults {
   imageInput: boolean
-  nativeWebSearch: boolean
   protocol: ProviderProtocol
-  reasoning: boolean
-  toolCalling: boolean
 }
-
-/**
- * Rule: imageInput 与模型档案的关系。
- * follow-model=始终跟随模型；veto-model=模型不支持时强制关闭，用户仍可关闭；user-configurable=完全由用户开关决定。
- */
-export type ImageInputPolicy = 'follow-model' | 'veto-model' | 'user-configurable'
 
 export interface ProviderProfile {
   aliases: Record<string, string>
   capabilities: ProviderCapabilityDefaults
-  defaultThinkingLevel: ThinkingLevel
-  imageInputPolicy: ImageInputPolicy
   models: ProviderModelProfile[]
   protocols: ProviderProtocol[]
   temperatureRange: ProviderTemperatureRange
-  /** 思考参数要求使用的协议；未声明表示该供应商没有可控思考等级。 */
-  thinkingProtocol?: ProviderProtocol
 }
 
 const STANDARD_TEMPERATURE: ProviderTemperatureRange = { defaultValue: 1, max: 2, min: 0 }
@@ -72,13 +54,8 @@ const PROVIDER_PROFILES: Record<ProviderId, ProviderProfile> = {
     aliases: {},
     capabilities: {
       imageInput: true,
-      nativeWebSearch: false,
       protocol: 'chat_completions',
-      reasoning: false,
-      toolCalling: true,
     },
-    defaultThinkingLevel: 'off',
-    imageInputPolicy: 'user-configurable',
     models: [],
     protocols: ['chat_completions', 'responses'],
     temperatureRange: STANDARD_TEMPERATURE,
@@ -90,19 +67,13 @@ const PROVIDER_PROFILES: Record<ProviderId, ProviderProfile> = {
     },
     capabilities: {
       imageInput: false,
-      nativeWebSearch: false,
       protocol: 'chat_completions',
-      reasoning: true,
-      toolCalling: true,
     },
-    defaultThinkingLevel: 'high',
-    imageInputPolicy: 'follow-model',
     models: [
       {
         supportsImageInput: false,
         supportsTemperature: true,
         thinking: {
-          defaultLevel: 'high',
           levels: ['off', 'high', 'max'],
           request: 'deepseek-effort',
         },
@@ -112,7 +83,6 @@ const PROVIDER_PROFILES: Record<ProviderId, ProviderProfile> = {
         supportsImageInput: true,
         supportsTemperature: true,
         thinking: {
-          defaultLevel: 'high',
           levels: ['off', 'high', 'max'],
           request: 'deepseek-effort',
         },
@@ -121,26 +91,19 @@ const PROVIDER_PROFILES: Record<ProviderId, ProviderProfile> = {
     ],
     protocols: ['chat_completions'],
     temperatureRange: STANDARD_TEMPERATURE,
-    thinkingProtocol: 'chat_completions',
   },
   kimi: {
     aliases: {},
     capabilities: {
       imageInput: true,
-      nativeWebSearch: false,
       protocol: 'chat_completions',
-      reasoning: true,
-      toolCalling: true,
     },
-    defaultThinkingLevel: 'high',
-    imageInputPolicy: 'veto-model',
     models: [
       {
         prefixMatch: true,
         supportsImageInput: true,
         supportsTemperature: true,
         thinking: {
-          defaultLevel: 'max',
           levels: ['low', 'high', 'max'],
           request: 'reasoning-effort',
         },
@@ -153,7 +116,6 @@ const PROVIDER_PROFILES: Record<ProviderId, ProviderProfile> = {
         supportsImageInput: true,
         supportsTemperature: true,
         thinking: {
-          defaultLevel: 'high',
           levels: ['off', 'high'],
           request: 'thinking-toggle',
         },
@@ -162,112 +124,84 @@ const PROVIDER_PROFILES: Record<ProviderId, ProviderProfile> = {
     ],
     protocols: ['chat_completions'],
     temperatureRange: STANDARD_TEMPERATURE,
-    thinkingProtocol: 'chat_completions',
   },
   minimax: {
     aliases: {},
     capabilities: {
       imageInput: false,
-      nativeWebSearch: false,
       protocol: 'chat_completions',
-      reasoning: true,
-      toolCalling: true,
     },
-    defaultThinkingLevel: 'high',
-    imageInputPolicy: 'follow-model',
     models: [
       {
         supportsImageInput: true,
         supportsTemperature: true,
         thinking: {
-          defaultLevel: 'high',
           levels: ['off', 'high'],
           request: 'minimax-adaptive',
         },
         value: 'MiniMax-M3',
-        previousPreset: true,
       },
       ...['MiniMax-M4', 'MiniMax-M3.1-Flash'].map((value): ProviderModelProfile => ({
         value,
         supportsImageInput: true,
         supportsTemperature: false,
-        thinking: { defaultLevel: 'max', levels: ['low', 'medium', 'high', 'max'], request: 'reasoning-effort' },
+        thinking: { levels: ['low', 'medium', 'high', 'max'], request: 'reasoning-effort' },
       })),
       ...['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.5', 'MiniMax-M2.5-highspeed']
-        .map(value => ({ value, previousPreset: true, preset: false, supportsImageInput: false, supportsTemperature: true })),
+        .map(value => ({ value, supportsImageInput: false, supportsTemperature: true })),
     ],
     protocols: ['chat_completions'],
     temperatureRange: MINIMAX_TEMPERATURE,
-    thinkingProtocol: 'chat_completions',
   },
   openai: {
     aliases: {},
     capabilities: {
       imageInput: true,
-      nativeWebSearch: true,
       protocol: 'responses',
-      reasoning: true,
-      toolCalling: false,
     },
-    defaultThinkingLevel: 'medium',
-    imageInputPolicy: 'user-configurable',
     models: [
       {
         supportsImageInput: true,
-        supportsNativeWebSearch: true,
         supportsTemperature: true,
-        thinking: { defaultLevel: 'medium', levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
+        thinking: { levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
         value: 'gpt-6-astra',
-        previousPreset: true,
       },
       ...['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map((value): ProviderModelProfile => ({
         value,
         supportsImageInput: true,
-        supportsNativeWebSearch: true,
         supportsTemperature: false,
-        thinking: { defaultLevel: 'medium', levels: ['low', 'medium', 'high', 'max'], request: 'openai-effort' },
+        thinking: { levels: ['low', 'medium', 'high', 'max'], request: 'openai-effort' },
       })),
       ...['gpt-5.6-sol', 'gpt-5.6', 'gpt-5.6-terra', 'gpt-5.6-luna'].map((value): ProviderModelProfile => ({
         value,
-        previousPreset: true,
-        preset: false,
         supportsImageInput: true,
-        supportsNativeWebSearch: true,
         supportsTemperature: true,
-        thinking: { defaultLevel: 'medium', levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
+        thinking: { levels: OPENAI_REASONING_LEVELS, request: 'openai-effort' },
       })),
-      { preset: false, supportsImageInput: true, supportsNativeWebSearch: true, supportsTemperature: true, value: 'gpt-5.5' },
+      { supportsImageInput: true, supportsTemperature: true, value: 'gpt-5.5' },
       {
-        preset: false,
         supportsImageInput: true,
-        supportsNativeWebSearch: true,
         supportsTemperature: true,
         thinking: {
-          defaultLevel: 'medium',
           levels: OPENAI_REASONING_LEVELS,
           maxEffort: 'xhigh',
           request: 'openai-effort',
         },
         value: 'gpt-5.4',
       },
-      { preset: false, supportsImageInput: true, supportsNativeWebSearch: true, supportsTemperature: true, value: 'gpt-5.4-mini' },
-      { preset: false, supportsImageInput: true, supportsNativeWebSearch: true, supportsTemperature: true, value: 'gpt-5.4-nano' },
-      { preset: false, supportsImageInput: true, supportsNativeWebSearch: true, supportsTemperature: true, value: 'gpt-5' },
-      { preset: false, supportsImageInput: true, supportsNativeWebSearch: true, supportsTemperature: true, value: 'gpt-5-mini' },
-      { preset: false, supportsImageInput: true, supportsNativeWebSearch: true, supportsTemperature: true, value: 'gpt-5-nano' },
+      { supportsImageInput: true, supportsTemperature: true, value: 'gpt-5.4-mini' },
+      { supportsImageInput: true, supportsTemperature: true, value: 'gpt-5.4-nano' },
+      { supportsImageInput: true, supportsTemperature: true, value: 'gpt-5' },
+      { supportsImageInput: true, supportsTemperature: true, value: 'gpt-5-mini' },
+      { supportsImageInput: true, supportsTemperature: true, value: 'gpt-5-nano' },
     ],
     protocols: ['chat_completions', 'responses'],
     temperatureRange: STANDARD_TEMPERATURE,
-    thinkingProtocol: 'responses',
   },
 }
 
 export function getProviderProfile(provider: ProviderId): ProviderProfile {
   return PROVIDER_PROFILES[provider]
-}
-
-export function getPresetModels(provider: ProviderId): ProviderModelProfile[] {
-  return PROVIDER_PROFILES[provider].models.filter((model) => model.preset !== false)
 }
 
 /** Flow: 去空格与大小写 → 别名归一 → 精确匹配 → 前缀族匹配。 */
@@ -281,13 +215,19 @@ export function findModelProfile(
   }
 
   const profile = PROVIDER_PROFILES[provider]
-  const canonical = profile.aliases[key] ?? key
+  const canonical = Object.hasOwn(profile.aliases, key) ? profile.aliases[key]! : key
   const exact = profile.models.find((item) => normalizeModelKey(item.value) === canonical)
   if (exact) {
     return exact
   }
 
   return profile.models.find((item) => item.prefixMatch && canonical.startsWith(normalizeModelKey(item.value)))
+}
+
+// 目录只提供 ID；未收录的非空模型默认允许图片，纯文本档案优先。
+export function modelAllowsImageInput(provider: ProviderId, model: string): boolean {
+  if (!model.trim()) return getProviderProfile(provider).capabilities.imageInput
+  return findModelProfile(provider, model)?.supportsImageInput ?? true
 }
 
 function normalizeModelKey(model: string): string {

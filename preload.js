@@ -1,69 +1,57 @@
-// 插件应用运行期需要长期保留、且不进入 uTools 同步数据库的本地数据，
-// 统一放在 utools.getPluginLocalDataPath() 返回的插件本地数据目录中。
-// 该目录随插件应用存在，市场更新后仍保留，且不会跨设备同步。
 const fs = require('node:fs')
 const path = require('node:path')
+const { Buffer } = require('node:buffer')
+const { randomUUID } = require('node:crypto')
 
-const ROOT_DIR = resolveRootDir()
-const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/
-
-function resolveRootDir() {
-  if (typeof utools.getPluginLocalDataPath === 'function') {
-    return utools.getPluginLocalDataPath()
+// 只暴露文档操作；文件名编码后不含路径分隔符，在大小写不敏感的文件系统上也不会冲突。
+function directory() {
+  if (typeof utools.getPluginLocalDataPath !== 'function') {
+    throw new Error('当前 uTools 不支持插件本地数据目录，请升级 uTools。')
   }
-  return path.join(utools.getPath('userData'), 'ds-chat-local')
+  return path.join(utools.getPluginLocalDataPath(), 'documents')
 }
 
-// Rule: 只接受以 / 分隔的相对路径，禁止绝对路径、.. 与盘符，解析后必须仍在根目录内。
-function resolvePath(relativePath) {
-  const segments = String(relativePath ?? '')
-    .split('/')
-    .filter((segment) => segment && segment !== '.')
-  if (!segments.length || segments.some((segment) => segment === '..' || !SAFE_SEGMENT.test(segment))) {
-    throw new Error('非法的记忆文件路径')
-  }
-  return path.join(ROOT_DIR, ...segments)
+function fileFor(id) {
+  if (typeof id !== 'string' || !id) throw new Error('无效的本地文档 ID')
+  return path.join(directory(), `${Buffer.from(id).toString('hex')}.json`)
 }
 
-function readText(relativePath) {
+function read(id) {
   try {
-    return fs.readFileSync(resolvePath(relativePath), 'utf8')
-  } catch {
-    return null
+    return fs.readFileSync(fileFor(id), 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
   }
 }
 
-function writeText(relativePath, text) {
+function write(id, raw) {
+  const target = fileFor(id)
+  const dir = path.dirname(target)
+  fs.mkdirSync(dir, { recursive: true })
+  const temporary = path.join(dir, `${randomUUID()}.tmp`)
   try {
-    const target = resolvePath(relativePath)
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(target, String(text ?? ''), 'utf8')
-    return true
-  } catch {
-    return false
+    // 同目录原子替换，写入中断时保留上一次完整文档。
+    fs.writeFileSync(temporary, raw, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
+    fs.renameSync(temporary, target)
+  } finally {
+    fs.rmSync(temporary, { force: true })
   }
 }
 
-function appendText(relativePath, text) {
+function list() {
   try {
-    const target = resolvePath(relativePath)
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.appendFileSync(target, String(text ?? ''), 'utf8')
-    return true
-  } catch {
-    return false
+    return fs.readdirSync(directory())
+      .filter(name => /^(?:[0-9a-f]{2})+\.json$/.test(name))
+      .map(name => Buffer.from(name.slice(0, -5), 'hex').toString('utf8'))
+  } catch (error) {
+    if (error.code === 'ENOENT') return []
+    throw error
   }
 }
 
-function listFiles(relativeDir) {
-  try {
-    return fs
-      .readdirSync(resolvePath(relativeDir))
-      .filter((name) => SAFE_SEGMENT.test(name))
-      .sort()
-  } catch {
-    return []
-  }
+function remove(id) {
+  fs.rmSync(fileFor(id), { force: true })
 }
 
-window.dsChatMemory = { rootDir: ROOT_DIR, readText, writeText, appendText, listFiles }
+window.dsChatDocuments = { read, write, list, remove }

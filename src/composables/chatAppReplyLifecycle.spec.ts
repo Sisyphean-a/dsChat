@@ -87,7 +87,7 @@ describe('ReplyLifecycle', () => {
         { content: expect.stringContaining('言简意赅，避免大段回复'), role: 'system' },
         { content: '你好', role: 'user' },
       ],
-      thinkingLevel: 'high',
+      thinkingLevel: 'auto',
     }))
   })
 
@@ -129,7 +129,7 @@ describe('ReplyLifecycle', () => {
         { content: expect.stringContaining('第一次规则'), role: 'system' },
         { content: '你好', role: 'user' },
       ],
-      thinkingLevel: 'high',
+      thinkingLevel: 'auto',
     }))
   })
 

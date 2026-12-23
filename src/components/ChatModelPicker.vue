@@ -9,8 +9,9 @@ const props = defineProps<{
   recent?: (ModelChoice & { label: string })[]
   disabled: boolean
   below?: boolean
+  onManage?: () => void
 }>()
-const emit = defineEmits<{ select: [choice: ModelChoice]; manage: [] }>()
+const emit = defineEmits<{ select: [choice: ModelChoice] }>()
 const root = ref<HTMLElement>()
 const search = ref<HTMLInputElement>()
 const trigger = ref<HTMLButtonElement>()
@@ -70,7 +71,7 @@ onBeforeUnmount(close)
           </button>
         </div>
       </div>
-      <button type="button" class="manage" @click="close(); emit('manage')">管理模型配置</button>
+      <button v-if="onManage" type="button" class="manage" @click="close(); onManage()">管理模型配置</button>
     </section>
   </div>
 </template>

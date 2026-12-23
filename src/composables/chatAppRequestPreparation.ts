@@ -10,7 +10,7 @@ import { getActiveProviderSettings, getSendSettingsError, normalizeSettings } fr
 
 interface PrepareRequestContextOptions {
   attachments: MessageAttachment[]
-  settings: Ref<SettingsForm>
+  settings: Ref<SettingsForm & { requestWebSearch?: boolean }>
   openSettings: () => void
   lastError: Ref<string | null>
 }
@@ -34,6 +34,8 @@ export function prepareRequestContext(
 
   const normalizedSettings = normalizeSettings(settings.value)
   const activeSettings = getActiveProviderSettings(normalizedSettings)
+  activeSettings.capabilities.nativeWebSearch = activeSettings.capabilities.protocol === 'responses'
+    && settings.value.requestWebSearch === true
   const settingsError = getSendSettingsError(normalizedSettings)
   const imageInputError = getImageInputSupportError(
     activeSettings,

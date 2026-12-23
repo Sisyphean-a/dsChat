@@ -6,6 +6,13 @@ const props = defineProps<{ statistics?: UsageStatistics | null; error?: string 
 const totals = computed(() => props.statistics?.deepseek)
 const tools = computed(() => Object.entries(props.statistics?.tools ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))
 const toolCount = computed(() => tools.value.reduce((sum, [, count]) => sum + count, 0))
+const toolLabels = new Map([
+  ['get_current_time', '当前时间'],
+  ['deepseek_search', 'DeepSeek 搜索'],
+  ['deepseek_fetch', 'DeepSeek 网页读取'],
+  ['tavily_search', 'Tavily 搜索'],
+  ['qwen_image', '通义千问 · 图片识别'],
+])
 const format = (value: number) => value.toLocaleString('zh-CN')
 const metrics = computed(() => totals.value ? [
   { label: 'API 请求', value: totals.value.requests, unit: '次' },
@@ -17,16 +24,13 @@ const metrics = computed(() => totals.value ? [
 </script>
 
 <template>
-  <section class="settings-page" aria-labelledby="settings-statistics-title">
-    <header class="page-heading">
-      <h3 id="settings-statistics-title">统计</h3>
-    </header>
+  <section class="settings-page" aria-label="统计">
     <p v-if="props.error" class="settings-save-error" role="alert">{{ props.error }}</p>
     <p v-if="!props.statistics" class="field-hint">{{ props.error ? '统计暂不可用' : '正在读取统计…' }}</p>
     <div v-else class="settings-grid">
-      <article class="setting-card wide-card">
-        <div class="setting-card-head"><h4>DeepSeek 使用量</h4></div>
-        <dl class="usage-metrics">
+      <article class="settings-group">
+        <h4>DeepSeek 使用量</h4>
+        <dl class="usage-metrics setting-card">
           <div v-for="metric in metrics" :key="metric.label">
             <dt>{{ metric.label }}</dt>
             <dd>{{ format(metric.value) }} <small>{{ metric.unit }}</small></dd>
@@ -39,16 +43,16 @@ const metrics = computed(() => totals.value ? [
           {{ format(totals.usageReports - totals.cacheReports) }} 次用量缺少缓存明细。
         </p>
       </article>
-      <article class="setting-card wide-card">
-        <div class="setting-card-head split-head">
-          <h4>工具调用</h4><span>{{ format(toolCount) }} 次</span>
-        </div>
-        <p v-if="!tools.length" class="field-hint">暂无工具调用</p>
+      <article class="settings-group">
+        <h4>工具调用 <small>共 {{ format(toolCount) }} 次</small></h4>
+        <p v-if="!tools.length" class="setting-card field-hint">暂无工具调用</p>
         <table v-else class="usage-tools">
-          <thead><tr><th scope="col">工具</th><th scope="col">调用次数</th></tr></thead>
+          <thead><tr><th scope="col">工具</th><th scope="col">调用占比</th><th scope="col">次数</th></tr></thead>
           <tbody>
             <tr v-for="[name, count] in tools" :key="name">
-              <th scope="row">{{ name }}</th><td>{{ format(count) }}</td>
+              <th scope="row" :title="name">{{ toolLabels.get(name) ?? name }}</th>
+              <td><meter min="0" :max="toolCount || 1" :value="count" :aria-label="name + ' 调用占比'" /></td>
+              <td>{{ format(count) }}</td>
             </tr>
           </tbody>
         </table>
@@ -63,18 +67,28 @@ const metrics = computed(() => totals.value ? [
 <style scoped>
 .usage-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 20px 16px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 16px;
   margin: 0;
 }
-.usage-metrics dt { color: var(--text-muted); font-size: 12px; }
-.usage-metrics dd { margin: 6px 0 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.usage-metrics small { font-size: 11px; font-weight: 400; color: var(--text-muted); }
-.usage-tools { width: 100%; border-collapse: collapse; font-size: 13px; }
-.usage-tools th, .usage-tools td { text-align: left; padding: 9px 0; overflow-wrap: anywhere; }
-.usage-tools thead { color: var(--text-muted); }
-.usage-tools tbody th { font-weight: 400; }
+.usage-metrics > div { grid-column: span 2; }
+.usage-metrics > div:nth-child(n+4) { grid-column: span 3; border-top: 1px solid var(--border); padding-top: 12px; }
+.usage-metrics dt, .usage-tools thead { color: var(--text-muted); font-size: .78rem; }
+.usage-metrics dd { margin: 5px 0 0; font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.usage-metrics small { font-size: .72rem; font-weight: 400; color: var(--text-muted); }
+.usage-tools { width: 100%; border-spacing: 0; font-size: .84rem; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
+.usage-tools th, .usage-tools td { text-align: left; padding: 11px 14px; overflow-wrap: anywhere; font-weight: 500; }
+.usage-tools tbody :is(th, td) { border-top: 1px solid var(--border); }
+.usage-tools td:nth-child(2) { width: 40%; }
+.usage-tools meter { display: block; width: 100%; height: 12px; }
+.usage-tools meter::-webkit-meter-bar { border: 0; background: var(--bg-soft); }
+.usage-tools meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: 6px; }
 .usage-tools th:last-child, .usage-tools td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) {
+  .usage-metrics > div { grid-column: span 3; }
+  .usage-metrics > div:first-child { grid-column: 1 / -1; }
+  .usage-tools :is(th, td) { padding: 10px 8px; }
+}
 .field-hint { color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .usage-note { margin: 0; }
 </style>

@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginEnterPayload } from '../types/utools'
 import { buildDefaultSettings, createAddedModelDraft } from '../constants/providers'
-import { removeLocalDoc } from '../services/localDocStorage'
+import { loadLocalDoc, removeLocalDoc } from '../services/localDocStorage'
 import { USAGE_STATISTICS_ID } from '../services/usageStatistics'
 
 vi.mock('../services/utools', () => ({
   deleteConversation: vi.fn().mockResolvedValue(undefined),
   hasUtools: vi.fn(() => false),
   loadConversations: vi.fn().mockResolvedValue([]),
+  loadRemoteConversations: vi.fn().mockResolvedValue([]),
   loadSession: vi.fn().mockResolvedValue(null),
   loadSettings: vi.fn(),
   saveConversation: vi.fn(async (conversation) => conversation),
@@ -15,7 +16,7 @@ vi.mock('../services/utools', () => ({
   saveSettings: vi.fn(),
 }))
 
-import { hasUtools, loadConversations, loadSession, loadSettings, saveConversation } from '../services/utools'
+import { hasUtools, loadConversations, loadRemoteConversations, loadSession, loadSettings, saveConversation } from '../services/utools'
 import { useChatApp } from './useChatApp'
 
 describe('useChatApp', () => {
@@ -33,6 +34,44 @@ describe('useChatApp', () => {
     vi.unstubAllGlobals()
   })
 
+  it.each([false, true])('未知 Responses 模型按本轮联网选择发送参数：%s', async search => {
+    const provider = { ...createAddedModelDraft('openai', []), model: 'gpt-6.2-sol', apiKey: 'test' }
+    provider.capabilities.nativeWebSearch = true
+    vi.mocked(loadSettings).mockResolvedValue({ ...settings(), customModels: [provider], activeConfigId: provider.id })
+    const requests: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body))
+      if (body.stream) requests.push(body)
+      return Response.json({ error: { message: 'Unsupported parameter: reasoning.effort' } }, { status: 400 })
+    }))
+    const app = useChatApp()
+    await app.initialize()
+    expect(app.canSearch.value).toBe(true)
+    expect(app.webSearch.value).toBe(true)
+    if (search) app.updateActiveThinkingLevel('high')
+    else app.webSearch.value = false
+    app.draftMessage.value = '问题'
+    await app.sendMessage()
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    if (search) {
+      expect(requests[0]).toMatchObject({ tools: [{ type: 'web_search' }], reasoning: { effort: 'high' } })
+    } else {
+      expect(requests[0]).not.toHaveProperty('tools')
+      expect(requests[0]).not.toHaveProperty('reasoning')
+    }
+  })
+
+  it('未授权本地搜索时新建对话也不会打开联网', async () => {
+    const config = settings()
+    config.toolSettings.enabled = false
+    vi.mocked(loadSettings).mockResolvedValue(config)
+    const app = useChatApp()
+    await app.initialize()
+    app.startFreshConversation()
+    expect(app.canSearch.value).toBe(false)
+    expect(app.webSearch.value).toBe(false)
+  })
+
   it('counts title, tool rounds and tools through the real production chain and restores totals', async () => {
     let round = 0
     const usage = { prompt_tokens: 100, completion_tokens: 20, prompt_cache_hit_tokens: 60, prompt_cache_miss_tokens: 40 }
@@ -48,18 +87,46 @@ describe('useChatApp', () => {
     }))
     const app = useChatApp()
     await app.initialize()
+    expect(app.webSearch.value).toBe(true)
     app.draftMessage.value = '请搜索网页'
     await app.sendMessage()
     await vi.waitFor(() => expect(app.usageStatistics.value?.deepseek.requests).toBe(3))
     expect(app.messages.value.at(-1)?.content).toBe('没有找到结果')
     expect(app.usageStatistics.value?.deepseek).toEqual({ requests: 3, usageReports: 3, cacheReports: 3, inputTokens: 300, outputTokens: 60, cacheHitTokens: 180, cacheMissTokens: 120 })
     expect(app.usageStatistics.value?.tools).toEqual({ deepseek_search: 1 })
+    expect(app.webSearch.value).toBe(true)
+    app.webSearch.value = false
+    const conversationId = app.activeConversationId.value!
+    app.startFreshConversation()
+    expect(app.webSearch.value).toBe(true)
     expect(app.usageStatisticsError.value).toBeNull()
-    await app.deleteConversation(app.activeConversationId.value!)
+    await app.deleteConversation(conversationId)
     const reopened = useChatApp()
     await reopened.initialize()
     expect(reopened.usageStatistics.value?.deepseek).toEqual(app.usageStatistics.value?.deepseek)
     expect(reopened.usageStatistics.value?.tools).toEqual({ deepseek_search: 1 })
+  })
+
+  it('扫描失败后重试只检查，确认恢复后才写入本地', async () => {
+    vi.mocked(hasUtools).mockReturnValue(true)
+    vi.stubGlobal('window', { utools: { onPluginEnter: vi.fn(), onPluginOut: vi.fn() } })
+    const remote = {
+      _id: 'conversation/recover', id: 'recover', configId: 'deepseek', type: 'conversation' as const,
+      createdAt: 1, updatedAt: 1, title: '待恢复', messages: [],
+    }
+    vi.mocked(loadRemoteConversations).mockRejectedValueOnce(new Error('检查失败'))
+      .mockResolvedValueOnce([remote]).mockResolvedValueOnce([remote])
+    const app = useChatApp()
+    await app.initialize()
+    expect(app.recoveryStatus.value.error).toContain('检查失败')
+    await app.recoverHistory()
+    expect(app.recoveryStatus.value.availableConversations).toBe(1)
+    expect(await loadLocalDoc(remote._id)).toBeNull()
+    await app.recoverHistory()
+    expect(await loadLocalDoc(remote._id)).toMatchObject(remote)
+    expect(app.recoveryStatus.value.recoveredConversations).toBe(1)
+    expect(saveConversation).not.toHaveBeenCalled()
+    await removeLocalDoc(remote._id)
   })
 
   it('synchronizes only the selected uTools commands and rejects stale shortcut events', async () => {
@@ -126,6 +193,56 @@ describe('useChatApp', () => {
     expect(app.messages.value[1]?.source?.model).toBe('deepseek-flash')
     expect(app.conversations.value[0]?.messages[1]?.content).toBe('你好')
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('划词和输入中文默认译成英语，手选目标保留到清空或重新打开', async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => answer('译文'))
+    vi.stubGlobal('fetch', fetch)
+    const app = useChatApp()
+    await app.initialize()
+    const quick = app.quick
+    quick.open('quick-translate', '请上传 JSON 文件')
+    await vi.waitFor(() => expect(quick.result).not.toBeNull())
+    expect(quick.language).toBe('英语')
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).messages[0].content).toContain('翻译成英语')
+    quick.input = 'JSON_UPLOAD_REQUIRED'
+    expect(quick.language).toBe('简体中文')
+    quick.input = '請上傳檔案'
+    expect(quick.language).toBe('英语')
+    quick.language = '法语'
+    quick.input = '修改原文'
+    expect(quick.language).toBe('法语')
+    quick.input = ''
+    quick.input = '日本語の文章です'
+    expect(quick.language).toBe('简体中文')
+    quick.language = '德语'
+    quick.open('quick-translate')
+    quick.input = '你好'
+    expect(quick.language).toBe('英语')
+  })
+
+  it('快捷翻译拆分独立标识符，保留缩写、原始选文及代码上下文', async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => answer('译文'))
+    vi.stubGlobal('fetch', fetch)
+    const app = useChatApp()
+    await app.initialize()
+    for (const [input, material] of [
+      ['JSON_UPLOAD_REQUIRED', 'JSON UPLOAD REQUIRED'],
+      ['user_name', 'user name'],
+      ['file-not-found', 'file not found'],
+      ['getHTTPResponse', 'get HTTP Response'],
+      ['UploadFile', 'Upload File'],
+      ['const user_name = 1', 'const user_name = 1'],
+      ['{{user_name}}', '{{user_name}}'],
+    ] as const) {
+      app.quick.open('quick-translate')
+      app.quick.input = input
+      await app.quick.run()
+      const body = JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))
+      expect(body.messages[1].content).toBe(material)
+      expect(app.quick.result?.[0]?.content).toContain(input)
+      app.quick.close()
+    }
   })
 
   it('快捷任务隔离用户材料与场景指令，不混入对话展示语法或历史', async () => {

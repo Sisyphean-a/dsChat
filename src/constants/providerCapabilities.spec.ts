@@ -10,15 +10,13 @@ import {
   resolveProviderProtocol,
   resolveProviderRequestTemperature,
   shouldIncludeProviderRequestTemperature,
-  supportsOpenAiNativeWebSearchModel,
-  applyCapabilityEdit,
 } from './providerCapabilities'
 
 describe('providerCapabilities', () => {
   it('builds default capabilities from provider presets', () => {
     expect(getDefaultProviderCapabilities('openai')).toEqual({
       imageInput: true,
-      nativeWebSearch: true,
+      nativeWebSearch: false,
       protocol: 'responses',
       reasoning: true,
       toolCalling: false,
@@ -45,14 +43,13 @@ describe('providerCapabilities', () => {
     expect(providerSupportsToolCalling(settings)).toBe(true)
   })
 
-  it('only enables native web search for supported OpenAI Responses models', () => {
-    const responses = createProviderSettings('openai', {}, 'gpt-5.6')
-    const chatCompletions = createProviderSettings('openai', { protocol: 'chat_completions' }, 'gpt-5.6')
-    const unsupportedModel = createProviderSettings('openai', {}, 'gpt-4.1')
-
-    expect(providerSupportsNativeWebSearch(responses)).toBe(true)
-    expect(providerSupportsNativeWebSearch(chatCompletions)).toBe(false)
-    expect(providerSupportsNativeWebSearch(unsupportedModel)).toBe(false)
+  it('原生搜索仅在当前 Responses 请求明确启用时生效，不依赖模型白名单', () => {
+    const settings = createProviderSettings('openai', {}, 'gpt-6.2-sol')
+    expect(providerSupportsNativeWebSearch(settings)).toBe(false)
+    settings.capabilities.nativeWebSearch = true
+    expect(providerSupportsNativeWebSearch(settings)).toBe(true)
+    settings.capabilities.protocol = 'chat_completions'
+    expect(providerSupportsNativeWebSearch(settings)).toBe(false)
   })
 
   it('does not treat local tool calling as available on responses protocol', () => {
@@ -132,31 +129,8 @@ describe('providerCapabilities', () => {
     expect(resolveProviderRequestTemperature('kimi', 1.8, 'off')).toBe(0.6)
   })
 
-  it('checks OpenAI native web search model compatibility from one list', () => {
-    expect(supportsOpenAiNativeWebSearchModel('gpt-6-astra')).toBe(true)
-    expect(supportsOpenAiNativeWebSearchModel('gpt-5.5')).toBe(true)
-    expect(supportsOpenAiNativeWebSearchModel('gpt-5.6-sol')).toBe(true)
-    expect(supportsOpenAiNativeWebSearchModel('gpt-5.6-terra')).toBe(true)
-    expect(supportsOpenAiNativeWebSearchModel('gpt-5.6-luna')).toBe(true)
-    expect(supportsOpenAiNativeWebSearchModel('gpt-4.1')).toBe(false)
-  })
 
-  it('closes protocol-dependent capabilities when the protocol changes', () => {
-    const responses = { ...getDefaultProviderCapabilities('openai'), toolCalling: true }
 
-    const chatCompletions = applyCapabilityEdit(responses, 'protocol', 'chat_completions')
-    expect(chatCompletions).toMatchObject({
-      nativeWebSearch: false,
-      protocol: 'chat_completions',
-      toolCalling: true,
-    })
-
-    const backToResponses = applyCapabilityEdit(chatCompletions, 'protocol', 'responses')
-    expect(backToResponses).toMatchObject({ protocol: 'responses', toolCalling: false })
-
-    const untouched = applyCapabilityEdit(responses, 'imageInput', false)
-    expect(untouched).toMatchObject({ imageInput: false, nativeWebSearch: true, toolCalling: true })
-  })
 })
 
 function createProviderSettings(

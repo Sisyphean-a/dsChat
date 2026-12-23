@@ -61,7 +61,9 @@ describe('conversation recovery', () => {
 
     expect(result.conversations[0].messages[0].content).toBe('本地内容')
     expect(result.conversations[0].messages[1].content).toBe('已经生成完')
-    expect(result.recoveredMessages).toBe(0)
+    expect(result.recoveredMessages).toBe(1)
+    expect(result.recoveredConversations).toBe(1)
+    expect(mergeRecoveredConversations(result.conversations, [remote]).recoveredMessages).toBe(0)
   })
 
   it('本地独有会话保持原样，空远端不产生恢复量', () => {

@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   PhBrain,
+  PhGlobe,
   PhImageSquare,
   PhPaperPlaneTilt,
   PhStop,
@@ -21,6 +22,8 @@ const props = withDefaults(defineProps<{
   modelValue: string
   placeholder?: string
   sendDisabled: boolean
+  canSearch?: boolean
+  webSearch?: boolean
   thinkingLevel?: ThinkingLevel
   thinkingOptions?: ThinkingOption[]
 }>(), {
@@ -31,6 +34,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   addImages: [files: File[]]
   removeAttachment: [id: string]
+  toggleSearch: []
   updateThinkingLevel: [value: ThinkingLevel]
   'update:modelValue': [value: string]
   send: []
@@ -292,6 +296,10 @@ function mimeTypeToExtension(mimeType: string): string {
             @change="handleImageInput"
           />
           <slot name="actions"></slot>
+          <button v-if="canSearch" class="web-toggle" type="button" :aria-pressed="webSearch"
+            :disabled="sendDisabled" @click="emit('toggleSearch')">
+            <PhGlobe :size="16" /> 联网
+          </button>
           <ModelPicker
             v-if="props.thinkingOptions.length"
             class="thinking-level-picker"
@@ -304,7 +312,7 @@ function mimeTypeToExtension(mimeType: string): string {
           >
             <template #trigger>
               <PhBrain :size="16" aria-hidden="true" class="thinking-level-icon" weight="regular" />
-              <span class="thinking-level-label">思考</span>
+              <span class="thinking-level-label">思考 ·</span>
               <span class="thinking-level-value" aria-hidden="true">{{ thinkingLevelLabel }}</span>
               <svg aria-hidden="true" class="picker-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="6 9 12 15 18 9"></polyline>
@@ -339,3 +347,8 @@ function mimeTypeToExtension(mimeType: string): string {
   <ImagePreviewDialog :attachment="previewAttachment" @close="closePreview" />
 </template>
 <style scoped src="../styles/chat-composer.css"></style>
+
+<style scoped>
+.web-toggle { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 5px 8px; border-radius: 16px; border: 1px solid var(--border); background: var(--bg); color: var(--text-muted); font-size: .82rem; cursor: pointer; }
+.web-toggle[aria-pressed="true"] { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent); }
+</style>

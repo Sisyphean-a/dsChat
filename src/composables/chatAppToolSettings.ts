@@ -1,7 +1,5 @@
 import {
-  providerSupportsNativeWebSearch,
   providerSupportsToolCalling as configSupportsToolCalling,
-  supportsOpenAiNativeWebSearchModel,
 } from '../constants/providerCapabilities'
 import {
   DEFAULT_TAVILY_SEARCH_BASE_URL,
@@ -35,7 +33,7 @@ export function getToolSettingsError(
   toolSettings: SettingsForm['toolSettings'],
   deepseekApiKey = '',
 ): string | null {
-  if (!toolSettings.enabled) {
+  if (!toolSettings.enabled || activeSettings.capabilities.protocol === 'responses') {
     return null
   }
 
@@ -56,7 +54,7 @@ export function getToolSettingsError(
     return `${activeSettings.label} 当前配置暂不支持本地图片工具，请切换支持 Chat Completions 工具调用的配置。`
   }
 
-  if (!providerSupportsToolCalling(activeSettings)) {
+  if (!supportsLocalTools) {
     return `${activeSettings.label} 当前配置暂不支持工具调用。`
   }
 
@@ -90,11 +88,9 @@ export function canActiveSettingsSearchWeb(
   toolSettings: SettingsForm['toolSettings'],
   deepseekApiKey = '',
 ): boolean {
+  if (activeSettings.capabilities.protocol === 'responses') return Boolean(activeSettings.model)
   if (toolSettings.enabled && toolSettings.builtinTools.deepseekWeb?.enabled) {
     return configSupportsToolCalling(activeSettings) && Boolean(deepseekApiKey.trim()) && !hasEnabledCustomTool(toolSettings)
-  }
-  if (canUseOpenAiNativeWebSearch(activeSettings)) {
-    return true
   }
 
   return canUseBuiltinTavilySearch(activeSettings, toolSettings)
@@ -126,30 +122,6 @@ function normalizeBuiltinToolSettings(
       model: toolSettings?.builtinTools?.qwenImage?.model?.trim() || DEFAULT_QWEN_IMAGE_MODEL,
     },
   }
-}
-
-function providerSupportsToolCalling(
-  activeSettings: ActiveProviderSettings,
-): boolean {
-  if (configSupportsToolCalling(activeSettings)) {
-    return true
-  }
-
-  return providerSupportsNativeWebSearch(activeSettings)
-}
-
-function canUseOpenAiNativeWebSearch(
-  activeSettings: ActiveProviderSettings,
-): boolean {
-  if (!providerSupportsNativeWebSearch(activeSettings)) {
-    return false
-  }
-
-  if (!supportsOpenAiNativeWebSearchModel(activeSettings.model)) {
-    return false
-  }
-
-  return true
 }
 
 function canUseBuiltinTavilySearch(

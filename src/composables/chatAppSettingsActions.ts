@@ -10,13 +10,12 @@ import type {
 } from '../types/chat'
 import type { SettingsEdit } from '../types/settingsPanel'
 import { createAddedModelDraft } from '../constants/providers'
-import { applyCapabilityEdit } from '../constants/providerCapabilities'
+import { normalizeProviderCapabilities } from '../constants/providerCapabilities'
 import { getErrorMessage } from './chatAppErrors'
 import { appendModelOption, replaceModelOption } from './chatAppModelOptions'
 import { normalizeSettings } from './chatAppSettings'
 
 type ProviderEditableField = Exclude<keyof ProviderSettings, 'modelOptions'>
-type ProviderCapabilityField = keyof ProviderSettings['capabilities']
 type CustomModelField = ProviderEditableField | 'name'
 type BuiltinToolField = keyof SettingsForm['toolSettings']['builtinTools']
 
@@ -112,24 +111,7 @@ export function createChatAppSettingsActions(
     }
   }
 
-  function updateDeepseekCapability(
-    field: ProviderCapabilityField,
-    value: ProviderSettings['capabilities'][ProviderCapabilityField],
-  ): void {
-    settings.value = {
-      ...settings.value,
-      deepseek: {
-        ...settings.value.deepseek,
-        capabilities: applyCapabilityEdit(settings.value.deepseek.capabilities, field, value),
-      },
-    }
-  }
-
-  function updateCustomModelCapability(
-    id: string,
-    field: ProviderCapabilityField,
-    value: ProviderSettings['capabilities'][ProviderCapabilityField],
-  ): void {
+  function updateCustomModelCapability(id: string, protocol: ProviderSettings['capabilities']['protocol']): void {
     settings.value = {
       ...settings.value,
       customModels: settings.value.customModels.map((item) => {
@@ -139,7 +121,7 @@ export function createChatAppSettingsActions(
 
         return {
           ...item,
-          capabilities: applyCapabilityEdit(item.capabilities, field, value),
+          capabilities: normalizeProviderCapabilities(item.provider, { protocol }, item.model),
         }
       }),
     }
@@ -154,72 +136,25 @@ export function createChatAppSettingsActions(
     }
   }
 
-  function addCustomModelOption(id: string, option: string): void {
-    const value = option.trim()
-    if (!value) {
-      return
+  function editModelOptions(edit: Extract<SettingsEdit, { action: 'addModelOption' | 'removeModelOption' | 'renameModelOption' }>): void {
+    const current = edit.id === 'deepseek' ? settings.value.deepseek
+      : settings.value.customModels.find(item => item.id === edit.id)
+    if (!current) return
+
+    let { model, modelOptions } = current
+    if (edit.action === 'addModelOption') {
+      modelOptions = appendModelOption(modelOptions, edit.option)
+      model ||= edit.option.trim()
+    } else if (edit.action === 'removeModelOption') {
+      modelOptions = modelOptions.filter(id => id !== edit.option)
+      if (model === edit.option) model = modelOptions[0] ?? ''
+    } else {
+      if (!edit.to.trim()) return
+      modelOptions = replaceModelOption(modelOptions, edit.from, edit.to)
+      if (model === edit.from) model = edit.to.trim()
     }
-
-    settings.value = {
-      ...settings.value,
-      customModels: settings.value.customModels.map((item) => {
-        if (item.id !== id) {
-          return item
-        }
-
-        return {
-          ...item,
-          model: item.model.trim() || value,
-          modelOptions: appendModelOption(item.modelOptions, value),
-        }
-      }),
-    }
-  }
-
-  function removeCustomModelOption(id: string, option: string): void {
-    const value = option.trim()
-    if (!value) {
-      return
-    }
-
-    settings.value = {
-      ...settings.value,
-      customModels: settings.value.customModels.map((item) => {
-        if (item.id !== id) {
-          return item
-        }
-
-        const nextOptions = item.modelOptions.filter((candidate) => candidate !== value)
-        return {
-          ...item,
-          model: item.model === value ? (nextOptions[0] ?? '') : item.model,
-          modelOptions: nextOptions,
-        }
-      }),
-    }
-  }
-
-  function renameCustomModelOption(id: string, fromOption: string, toOption: string): void {
-    const from = fromOption.trim()
-    const to = toOption.trim()
-    if (!from || !to || from === to) {
-      return
-    }
-
-    settings.value = {
-      ...settings.value,
-      customModels: settings.value.customModels.map((item) => {
-        if (item.id !== id) {
-          return item
-        }
-
-        return {
-          ...item,
-          model: item.model === from ? to : item.model,
-          modelOptions: replaceModelOption(item.modelOptions, from, to),
-        }
-      }),
-    }
+    current.modelOptions = modelOptions
+    current.model = model
   }
 
   function removeCustomModel(id: string): void {
@@ -288,12 +223,6 @@ export function createChatAppSettingsActions(
     settings.value = {
       ...settings.value,
       systemPrompt,
-    }
-  }
-  function updateMemorySettings(change: Partial<SettingsForm['memory']>): void {
-    settings.value = {
-      ...settings.value,
-      memory: { ...settings.value.memory, ...change },
     }
   }
 
@@ -430,20 +359,15 @@ export function createChatAppSettingsActions(
         if (edit.field === 'systemPrompt') updateSystemPrompt(edit.value)
         if (edit.field === 'utoolsSessionIdleTimeoutMinutes') updateUtoolsSessionIdleTimeoutMinutes(edit.value)
         return
-      case 'memory':
-        if (edit.action === 'toggle') updateMemorySettings({ enabled: edit.enabled })
-        if (edit.action === 'updateObserveEveryTurns') updateMemorySettings({ observeEveryTurns: edit.value })
-        return
       case 'provider':
         if (edit.action === 'addModel') addCustomModel(edit.provider)
         if (edit.action === 'removeModel') removeCustomModel(edit.id)
-        if (edit.action === 'addModelOption') addCustomModelOption(edit.id, edit.option)
-        if (edit.action === 'removeModelOption') removeCustomModelOption(edit.id, edit.option)
-        if (edit.action === 'renameModelOption') renameCustomModelOption(edit.id, edit.from, edit.to)
+        if (edit.action === 'addModelOption' || edit.action === 'removeModelOption' || edit.action === 'renameModelOption') {
+          editModelOptions(edit)
+        }
         if (edit.action === 'updateDeepseekField') updateDeepseekField(edit.field, edit.value)
-        if (edit.action === 'updateDeepseekCapability') updateDeepseekCapability(edit.field, edit.value)
         if (edit.action === 'updateCustomModelField') updateCustomModelField(edit.id, edit.field, edit.value)
-        if (edit.action === 'updateCustomModelCapability') updateCustomModelCapability(edit.id, edit.field, edit.value)
+        if (edit.action === 'updateCustomModelCapability') updateCustomModelCapability(edit.id, edit.value)
         return
       case 'tools':
         if (edit.action === 'toggle') updateToolEnabled(edit.enabled)

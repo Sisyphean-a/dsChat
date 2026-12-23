@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { PhDatabase, PhPalette, PhTextAa } from '@phosphor-icons/vue'
 import { tasks, taskCodes } from '../constants/quickTasks'
 import ModelPicker from './ModelPicker.vue'
 import { UTOOLS_UPLOAD_MODE_OPTIONS } from '../constants/storage'
@@ -52,82 +53,67 @@ const uploadModePickerOptions = computed<ModelConfigOption[]>(() => {
 </script>
 
 <template>
-  <section class="settings-page" aria-labelledby="settings-general-title">
-    <header class="page-heading">
-      <p class="eyebrow">显示与本地数据</p>
-      <h3 id="settings-general-title">通用</h3>
-    </header>
-
-    <div class="settings-grid two-columns">
-      <article class="setting-card">
-        <div class="setting-card-head">
+  <section class="settings-page" aria-label="通用">
+    <article class="settings-group">
+      <h4>外观与存储</h4>
+      <div class="settings-list">
+        <div class="preference-row">
+          <span class="preference-icon"><PhPalette :size="20" /></span>
+          <strong>主题</strong>
+          <div class="segmented-control" role="group" aria-label="主题">
+            <button
+              v-for="theme in themeCards"
+              :key="theme.value"
+              :class="{ active: props.settings.theme === theme.value }"
+              type="button"
+              @click="emit('edit', { domain: 'general', field: 'theme', value: theme.value })"
+            >
+              {{ theme.label }}
+            </button>
+          </div>
+        </div>
+        <div class="preference-row">
+          <span class="preference-icon"><PhTextAa :size="20" /></span>
+          <strong>字体大小</strong>
+          <div class="pill-control" role="group" aria-label="字体大小">
+            <button
+              v-for="fontSize in fontSizeCards"
+              :key="fontSize.value"
+              :class="{ active: props.settings.fontSize === fontSize.value }"
+              type="button"
+              @click="emit('edit', { domain: 'general', field: 'fontSize', value: fontSize.value })"
+            >
+              {{ fontSize.label }}
+            </button>
+          </div>
+        </div>
+        <div class="preference-row">
+          <span class="preference-icon"><PhDatabase :size="20" /></span>
           <div>
-            <h4>外观</h4>
+            <strong>数据同步</strong>
+            <small>{{ isBrowserMode ? '浏览器预览仅使用本地存储' : '选择写入 uTools 数据库的内容' }}</small>
           </div>
-        </div>
-        <div class="stacked-controls">
-          <div class="control-row">
-            <span class="control-label">主题</span>
-            <div class="segmented-control" role="group" aria-label="主题">
-              <button
-                v-for="theme in themeCards"
-                :key="theme.value"
-                :class="{ active: props.settings.theme === theme.value }"
-                type="button"
-                @click="emit('edit', { domain: 'general', field: 'theme', value: theme.value })"
-              >
-                {{ theme.label }}
-              </button>
-            </div>
+          <div class="preference-picker">
+            <ModelPicker
+              class="storage-picker"
+              :disabled="props.saving"
+              :model-value="props.settings.utoolsUploadMode"
+              :options="uploadModePickerOptions"
+              panel-direction="down"
+              @select="emit('edit', { domain: 'general', field: 'utoolsUploadMode', value: $event as 'all-data' | 'local-only' | 'settings-only' })"
+            />
           </div>
-          <div class="control-row">
-            <span class="control-label">字体大小</span>
-            <div class="pill-control" role="group" aria-label="字体大小">
-              <button
-                v-for="fontSize in fontSizeCards"
-                :key="fontSize.value"
-                :class="{ active: props.settings.fontSize === fontSize.value }"
-                type="button"
-                @click="emit('edit', { domain: 'general', field: 'fontSize', value: fontSize.value })"
-              >
-                {{ fontSize.label }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </article>
-
-      <article class="setting-card">
-        <div class="setting-card-head">
-          <div>
-            <h4>存储</h4>
-            <p>控制哪些数据会进入 uTools 数据库。</p>
-          </div>
-        </div>
-        <ModelPicker
-          class="storage-picker"
-          :disabled="props.saving"
-          :model-value="props.settings.utoolsUploadMode"
-          :options="uploadModePickerOptions"
-          panel-direction="down"
-          @select="emit('edit', { domain: 'general', field: 'utoolsUploadMode', value: $event as 'all-data' | 'local-only' | 'settings-only' })"
-        />
-        <p v-if="props.isBrowserMode" class="hint-row">浏览器预览模式仅使用本地存储。</p>
-      </article>
-    </div>
-    <article class="setting-card">
-      <div class="setting-card-head">
-        <div>
-          <h4>快捷入口</h4>
-          <p>分别选择对话首页和 uTools 面板中的入口。隐藏入口不影响快捷面板内切换任务。</p>
         </div>
       </div>
-      <div class="quick-grid">
+    </article>
+    <article class="settings-group">
+      <h4>快捷入口 <small>隐藏入口后仍可在快捷面板内切换任务</small></h4>
+      <div class="settings-list quick-grid">
         <span>任务</span><span>对话首页</span><span>uTools 面板</span>
         <template v-for="task in taskCodes" :key="task">
           <strong>AI {{ tasks[task] }}</strong>
           <label v-for="location in locations" :key="location">
-            <input type="checkbox" :disabled="saving"
+            <input class="tool-toggle" type="checkbox" :disabled="saving"
               :aria-label="(location === 'home' ? '对话首页' : 'uTools 面板') + ' AI ' + tasks[task]"
               :checked="settings.quickEntries[location].includes(task)"
               @change="emit('edit', { domain: 'general', field: 'quickEntries', location, task, enabled: ($event.target as HTMLInputElement).checked })" />
@@ -139,10 +125,19 @@ const uploadModePickerOptions = computed<ModelConfigOption[]>(() => {
 </template>
 
 <style scoped>
-.quick-grid { display: grid; grid-template-columns: 1.3fr 1fr 1fr; align-items: center; font-size: .85rem; text-align: center; }
-.quick-grid span { color: var(--text-muted); padding-bottom: 6px; }
+.quick-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  text-align: center;
+  font-size: .86rem;
+}
+.quick-grid span { color: var(--text-muted); font-size: .78rem; padding: 12px 0; }
 .quick-grid strong, .quick-grid span:first-child { text-align: left; }
-.quick-grid strong { font-weight: 500; }
-.quick-grid label { display: grid; place-items: center; padding: 8px; cursor: pointer; }
-.quick-grid input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.quick-grid strong, .quick-grid label {
+  display: flex;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.quick-grid label { justify-content: center; cursor: pointer; }
 </style>

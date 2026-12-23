@@ -263,6 +263,17 @@ describe('ChatComposer', () => {
     }
   })
 
+  it('点击联网只切换授权，不发送消息', async () => {
+    const wrapper = mount(ChatComposer, { props: {
+      attachments: [], canSend: true, isSending: false, modelValue: 'hi', sendDisabled: false, canSearch: true,
+    } })
+    const button = wrapper.get('.web-toggle')
+    expect(button.attributes('aria-pressed')).toBe('false')
+    await button.trigger('click')
+    expect(wrapper.emitted('toggleSearch')).toHaveLength(1)
+    expect(wrapper.emitted('send')).toBeUndefined()
+  })
+
   it('emits thinking level updates', async () => {
     const wrapper = mount(ChatComposer, {
       props: {

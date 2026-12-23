@@ -25,55 +25,65 @@ export async function saveLocalDoc<T extends BaseDoc>(doc: T): Promise<T> {
 }
 
 export async function removeLocalDoc(id: string): Promise<void> {
-  if (hasWindowLocalStorage()) {
-    window.localStorage.removeItem(createLocalDocKey(id))
+  const files = pluginDocuments()
+  if (files || hasWindowLocalStorage()) {
+    window.localStorage?.removeItem(createLocalDocKey(id))
+    files?.remove(id)
     return
   }
 
   memoryStore.delete(id)
 }
 
+function pluginDocuments(): Window['dsChatDocuments'] {
+  if (typeof window === 'undefined') return undefined
+  if (window.utools && 'getPluginLocalDataPath' in window.utools && !window.dsChatDocuments) {
+    throw new Error('插件本地存储未加载，请检查 preload.js。')
+  }
+  return window.dsChatDocuments
+}
+
 function listLocalDocs(prefix: string): BaseDoc[] {
-  if (!hasWindowLocalStorage()) {
-    return [...memoryStore.values()]
-      .filter((doc) => doc._id.startsWith(prefix))
+  const files = pluginDocuments()
+  if (!files && !hasWindowLocalStorage()) {
+    return [...memoryStore.values()].filter((doc) => doc._id.startsWith(prefix))
   }
 
-  const docs: BaseDoc[] = []
-  for (let index = 0; index < window.localStorage.length; index += 1) {
-    const key = window.localStorage.key(index)
-    if (!key?.startsWith(LOCAL_DOC_KEY_PREFIX)) {
-      continue
-    }
-
-    const raw = window.localStorage.getItem(key)
-    if (!raw) {
-      continue
-    }
-
-    const doc = parseStoredDoc(raw, key)
-    if (doc._id.startsWith(prefix)) {
-      docs.push(doc)
-    }
+  // 迁移会改变旧存储的下标，先收集完整键集合。
+  const ids = new Set(files?.list().filter(id => id.startsWith(prefix)))
+  const storage = window.localStorage
+  for (let index = 0; index < storage?.length; index += 1) {
+    const key = storage.key(index)
+    if (key?.startsWith(createLocalDocKey(prefix))) ids.add(key.slice(LOCAL_DOC_KEY_PREFIX.length))
   }
-
-  return docs
+  return [...ids].map(readLocalDoc).filter((doc): doc is BaseDoc => doc !== null)
 }
 
 function readLocalDoc(id: string): BaseDoc | null {
-  if (!hasWindowLocalStorage()) {
-    return memoryStore.get(id) ?? null
-  }
+  const files = pluginDocuments()
+  const stored = files?.read(id)
+  if (stored != null) return parseStoredDoc(stored, id)
+  if (!hasWindowLocalStorage()) return memoryStore.get(id) ?? null
 
-  const raw = window.localStorage.getItem(createLocalDocKey(id))
-  if (!raw) {
-    return null
+  const key = createLocalDocKey(id)
+  const raw = window.localStorage.getItem(key)
+  if (raw === null) return null
+  const doc = parseStoredDoc(raw, id)
+  if (files) {
+    // 旧版页面数据仅在文件不存在时迁移，写入并回读一致后才移除旧副本。
+    files.write(id, raw)
+    if (files.read(id) !== raw) throw new Error(`本地文档迁移校验失败：${id}`)
+    window.localStorage.removeItem(key)
   }
-
-  return parseStoredDoc(raw, createLocalDocKey(id))
+  return doc
 }
 
 function writeLocalDoc(doc: BaseDoc): void {
+  const files = pluginDocuments()
+  if (files) {
+    files.write(doc._id, JSON.stringify(doc))
+    return
+  }
   if (hasWindowLocalStorage()) {
     try {
       window.localStorage.setItem(createLocalDocKey(doc._id), JSON.stringify(doc))
@@ -88,10 +98,12 @@ function writeLocalDoc(doc: BaseDoc): void {
 
 function parseStoredDoc(raw: string, key: string): BaseDoc {
   try {
-    return JSON.parse(raw) as BaseDoc
+    const doc = JSON.parse(raw) as BaseDoc
+    if (doc?._id !== key) throw new Error('文档 ID 不匹配')
+    return doc
   } catch (error) {
     const detail = error instanceof Error && error.message.trim() ? `：${error.message}` : ''
-    throw new Error(`浏览器本地存储数据损坏（${key}）${detail}`, { cause: error })
+    throw new Error(`本地存储数据损坏（${key}）${detail}`, { cause: error })
   }
 }
 

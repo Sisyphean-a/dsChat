@@ -65,7 +65,6 @@
 }
 
 .settings-title-block,
-.page-heading,
 .setting-card-head,
 .provider-head {
   min-width: 0;
@@ -77,7 +76,6 @@
 }
 
 .settings-header h2,
-.page-heading h3,
 .setting-card h4,
 .provider-card h4 {
   margin: 0;
@@ -184,8 +182,8 @@
 
 .settings-panel .settings-nav-item.active {
   border-left-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 .nav-main,
@@ -236,7 +234,6 @@
   display: none;
 }
 
-.page-heading p,
 .setting-card-head p,
 .provider-head p,
 .hint-row,
@@ -259,23 +256,10 @@
   margin: 0 auto;
 }
 
-.page-heading {
-  margin-bottom: 14px;
-}
-
-.page-heading .eyebrow {
-  display: none;
-}
-
-.page-heading h3 {
-  font-size: 1.36rem;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-}
 
 .settings-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -332,7 +316,7 @@
   }
 
   .settings-nav {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: 1fr 1fr 1.8fr 1fr 1fr;
     gap: 2px;
   }
 

@@ -105,40 +105,25 @@ describe('createTurnPlan', () => {
   it('skips local tools on Responses native web search without failing the turn', () => {
     const tools = vi.fn(() => [imageTool()])
     const openai = createAddedModelDraft('openai', [])
-    const plan = createTurnPlan({
-      messageMapping,
-      messages: userMessage(),
-      request: request({
-        configId: openai.id,
-        customModels: [openai],
-        toolSettings: enabledToolSettings(),
-      }),
-      resolveTools: tools,
-    })
+    openai.model = 'gpt-5.4'
+    const context = request({ configId: openai.id, customModels: [openai], toolSettings: enabledToolSettings() })
+    context.settings.capabilities.nativeWebSearch = true
+    const plan = createTurnPlan({ messageMapping, messages: userMessage(), request: context, resolveTools: tools })
 
     expect(tools).not.toHaveBeenCalled()
     expect(plan.useToolOrchestrator).toBe(false)
     expect(plan.messages[0]?.content).toContain('原生联网搜索')
   })
 
-  it('rejects tool-enabled configs without tool calling or native web search', () => {
-    const settings = buildDefaultSettings()
-    settings.deepseek.capabilities = {
-      ...settings.deepseek.capabilities,
-      toolCalling: false,
-    }
-
-    expect(() => createTurnPlan({
-      messageMapping,
-      messages: userMessage(),
-      request: {
-        settings: getActiveProviderSettings(normalizeSettings(settings)),
-        systemPrompt: '',
-        thinkingLevel: 'high',
-        toolSettings: enabledToolSettings(),
-      },
-      resolveTools: () => [],
-    })).toThrow('当前配置暂不支持工具调用。')
+  it('未开启联网时 Responses 不注入搜索提示，也不解析本地工具', () => {
+    const openai = createAddedModelDraft('openai', [])
+    openai.model = 'gpt-6.2-sol'
+    const resolveTools = vi.fn(() => [])
+    const plan = createTurnPlan({ messageMapping, messages: userMessage(), resolveTools,
+      request: request({ configId: openai.id, customModels: [openai], toolSettings: enabledToolSettings() }),
+    })
+    expect(resolveTools).not.toHaveBeenCalled()
+    expect(plan.messages[0]?.content).not.toContain('原生联网搜索')
   })
 })
 

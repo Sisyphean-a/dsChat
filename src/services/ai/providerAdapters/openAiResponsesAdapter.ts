@@ -2,7 +2,6 @@ import {
   providerSupportsNativeWebSearch,
   resolveProviderRequestTemperature,
   shouldIncludeProviderRequestTemperature,
-  supportsOpenAiNativeWebSearchModel,
 } from '../../../constants/providerCapabilities'
 import { createThinkingPayloadForResponses } from '../../../constants/thinking'
 import { normalizeHttpsEndpoint } from '../../endpointValidation'
@@ -100,7 +99,7 @@ function createPayload(input: ProviderRequestInput): Record<string, unknown> {
     input.settings,
     input.thinkingLevel,
   ))
-  if (providerSupportsNativeWebSearch(input.settings) && supportsOpenAiNativeWebSearchModel(input.settings.model)) {
+  if (providerSupportsNativeWebSearch(input.settings)) {
     payload.tool_choice = 'auto'
     payload.tools = [{ type: 'web_search' }]
   }

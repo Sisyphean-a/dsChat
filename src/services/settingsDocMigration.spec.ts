@@ -16,7 +16,7 @@ describe('migrateSettingsDoc', () => {
 
     expect(settings.activeConfigId).toBe('deepseek')
     expect(settings.fontSize).toBe('medium')
-    expect(settings.deepseek.reasoningLevel).toBe('high')
+    expect(settings.deepseek.reasoningLevel).toBe('auto')
     expect(settings.theme).toBe('dark')
     expect(settings.utoolsSessionIdleTimeoutMinutes).toBe(1)
     expect(settings.utoolsUploadMode).toBe('all-data')
@@ -32,7 +32,7 @@ describe('migrateSettingsDoc', () => {
       },
       model: 'deepseek-chat',
       modelOptions: ['deepseek-v4-pro', 'deepseek-flash'],
-      reasoningLevel: 'high',
+      reasoningLevel: 'auto',
       temperature: 1.5,
     })
     expect(settings.customModels).toEqual([])
@@ -111,7 +111,7 @@ describe('migrateSettingsDoc', () => {
 
     expect(settings.customModels[0]).toMatchObject({
       capabilities: expect.objectContaining({ reasoning: true }),
-      reasoningLevel: 'medium',
+      reasoningLevel: 'auto',
     })
 
     const remigrated = migrateSettingsDoc({
@@ -198,7 +198,7 @@ describe('migrateSettingsDoc', () => {
     expect(settings.theme).toBe('dark')
     expect(settings.utoolsUploadMode).toBe('all-data')
     expect(settings.customModels.map((item) => item.provider)).toEqual(['openai', 'minimax', 'kimi'])
-    expect(settings.customModels.map((item) => item.reasoningLevel)).toEqual(['off', 'high', 'off'])
+    expect(settings.customModels.map((item) => item.reasoningLevel)).toEqual(['auto', 'auto', 'off'])
     expect(settings.customModels[0]?.capabilities.reasoning).toBe(true)
     expect(settings.customModels[0]?.model).toBe('gpt-4.1')
     expect(settings.customModels[2]?.model).toBe('kimi-k2.6')

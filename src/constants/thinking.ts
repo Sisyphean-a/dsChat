@@ -1,5 +1,5 @@
 import type { ProviderId, ProviderSettings, ThinkingLevel } from '../types/chat'
-import { findModelProfile, getProviderProfile, type ThinkingRequestStyle } from './providerProfiles'
+import { findModelProfile, type ThinkingRequestStyle } from './providerProfiles'
 
 export interface ThinkingOption {
   label: string
@@ -15,6 +15,7 @@ const HIGH: ThinkingOption = { label: '高', value: 'high' }
 const MAX: ThinkingOption = { label: '极高', value: 'max' }
 
 const LEVEL_OPTIONS: Record<ThinkingLevel, ThinkingOption> = {
+  auto: { label: '自动', value: 'auto' },
   high: HIGH,
   low: LOW,
   max: MAX,
@@ -32,45 +33,33 @@ const LEVEL_LABEL_OVERRIDES: Partial<Record<ThinkingRequestStyle, Partial<Record
  * Rule: 选项和请求参数必须从同一份供应商/模型档案生成，避免界面暴露无法实际发送的等级。
  */
 export function getThinkingOptions(provider: ProviderId, settings: ThinkingSettings): ThinkingOption[] {
-  if (!settings.capabilities.reasoning) {
-    return []
+  if (!settings.model.trim()) return []
+  const profile = findModelProfile(provider, settings.model)
+  const thinking = profile?.thinking
+  // OpenAI 的旧档案可能只记录图片与温度，缺少推理信息不等于固定思考。
+  if (profile && !thinking && (provider === 'kimi' || provider === 'minimax')) return []
+  if (!thinking || (provider === 'openai' && settings.capabilities.protocol === 'chat_completions')) {
+    return [LEVEL_OPTIONS.auto, LOW, MEDIUM, HIGH]
   }
-
-  const providerProfile = getProviderProfile(provider)
-  if (providerProfile.thinkingProtocol && settings.capabilities.protocol !== providerProfile.thinkingProtocol) {
-    return []
-  }
-
-  const thinking = findModelProfile(provider, settings.model)?.thinking
-  if (!thinking) {
-    return []
-  }
-
   const overrides = LEVEL_LABEL_OVERRIDES[thinking.request]
-  return thinking.levels.map((level) => overrides?.[level] ?? LEVEL_OPTIONS[level])
-}
-
-export function getDefaultThinkingLevel(provider: ProviderId, model: string): ThinkingLevel {
-  return findModelProfile(provider, model)?.thinking?.defaultLevel
-    ?? getProviderProfile(provider).defaultThinkingLevel
+  return [LEVEL_OPTIONS.auto, ...thinking.levels.map((level) => overrides?.[level] ?? LEVEL_OPTIONS[level])]
 }
 
 export function normalizeThinkingLevel(
   provider: ProviderId,
   model: string,
   value: unknown,
+  capabilities?: ProviderSettings['capabilities'],
 ): ThinkingLevel {
-  const fallback = getDefaultThinkingLevel(provider, model)
+  const fallback = 'auto'
   if (!isThinkingLevel(value)) {
     return fallback
   }
 
-  const supported = getModelThinkingLevels(provider, model)
-  if (!supported.length || supported.includes(value)) {
-    return value
-  }
-
-  return supported.includes(fallback) ? fallback : supported[0] as ThinkingLevel
+  if (!model) return value
+  if (capabilities) return getThinkingOptions(provider, { model, capabilities }).some(option => option.value === value) ? value : fallback
+  const supported = findModelProfile(provider, model)?.thinking?.levels ?? ['low', 'medium', 'high']
+  return value === 'auto' || supported.includes(value) ? value : fallback
 }
 
 export function createThinkingPayloadForChatCompletions(
@@ -78,7 +67,7 @@ export function createThinkingPayloadForChatCompletions(
   settings: ThinkingSettings,
   level: ThinkingLevel,
 ): Record<string, unknown> {
-  if (!getThinkingOptions(provider, settings).some((option) => option.value === level)) {
+  if (level === 'auto' || !getThinkingOptions(provider, settings).some((option) => option.value === level)) {
     return {}
   }
 
@@ -92,7 +81,7 @@ export function createThinkingPayloadForChatCompletions(
         }
   }
 
-  if (request === 'reasoning-effort') {
+  if (!request || request === 'openai-effort' || request === 'reasoning-effort') {
     return { reasoning_effort: level }
   }
 
@@ -117,28 +106,20 @@ export function createThinkingPayloadForResponses(
   settings: ThinkingSettings,
   level: ThinkingLevel,
 ): Record<string, unknown> {
-  if (!getThinkingOptions(provider, settings).some((option) => option.value === level)) {
+  if (level === 'auto' || !getThinkingOptions(provider, settings).some((option) => option.value === level)) {
     return {}
   }
 
   const thinking = findModelProfile(provider, settings.model)?.thinking
-  if (thinking?.request !== 'openai-effort') {
-    return {}
-  }
-
   return {
     reasoning: {
-      effort: level === 'off' ? 'none' : level === 'max' ? (thinking.maxEffort ?? 'max') : level,
+      effort: level === 'off' ? 'none' : level === 'max' ? (thinking?.maxEffort ?? 'max') : level,
     },
   }
 }
 
-function getModelThinkingLevels(provider: ProviderId, model: string): ThinkingLevel[] {
-  return findModelProfile(provider, model)?.thinking?.levels ?? []
-}
-
 function isThinkingLevel(value: unknown): value is ThinkingLevel {
-  return value === 'off'
+  return value === 'auto' || value === 'off'
     || value === 'low'
     || value === 'medium'
     || value === 'high'

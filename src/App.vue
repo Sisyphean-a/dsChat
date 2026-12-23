@@ -57,7 +57,7 @@ const composerPlaceholder = computed(() => {
   return `给 ${app.activeChatConfig.value.label} 发送消息...`
 })
 const quickPrompts = computed(() => {
-  if (canActiveConversationSearchWeb(app.settings.value)) {
+  if (app.webSearch.value && canActiveConversationSearchWeb(app.settings.value)) {
     return [
       { autoSend: true, label: '今天有什么大事件吗？', prompt: '今天有什么大事件吗？' },
       { autoSend: true, label: '整理最近一周的AI新闻', prompt: '整理最近一周的AI新闻' },
@@ -83,8 +83,15 @@ function requestComposerFocus(): void {
   composerFocusSignal.value += 1
 }
 
+const initializationError = ref('')
+
 onMounted(async () => {
-  await app.initialize()
+  try {
+    await app.initialize()
+  } catch (error) {
+    initializationError.value = `插件初始化失败，请检查存储后重新打开：${error instanceof Error ? error.message : String(error)}`
+    return
+  }
   requestComposerFocus()
 })
 
@@ -94,7 +101,8 @@ watch(app.pluginEnterSignal, () => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div v-if="initializationError" class="error-banner" role="alert">{{ initializationError }}</div>
+  <div v-else class="app-shell">
     <QuickTaskPanel v-if="app.quick.active" :quick="app.quick" :groups="groups"
       :transferring="app.isSending.value" @manage="app.openSettings" @transfer="app.transferQuick" />
     <template v-else>
@@ -215,6 +223,9 @@ watch(app.pluginEnterSignal, () => {
           :focus-signal="composerFocusSignal"
           :is-sending="app.isSending.value"
           :placeholder="composerPlaceholder"
+          :can-search="app.canSearch.value"
+          :web-search="app.webSearch.value"
+          @toggle-search="app.webSearch.value = !app.webSearch.value"
           :thinking-level="app.thinkingLevel.value"
           :thinking-options="app.thinkingOptions.value"
           :send-disabled="app.isSending.value"
@@ -231,7 +242,6 @@ watch(app.pluginEnterSignal, () => {
               :groups="groups"
               :recent="recent"
               @select="app.selectModel"
-              @manage="app.openSettings"
             />
           </template>
         </ChatComposer>
@@ -242,9 +252,6 @@ watch(app.pluginEnterSignal, () => {
     <SettingsPanel
       :error="app.settingsSaveError.value"
       :is-browser-mode="app.isBrowserMode.value"
-      :memory-facts="app.memory.facts.value"
-      :memory-pending-turns="app.pendingMemoryTurns.value"
-      :memory-status="app.memory.status.value"
       :open="app.isSettingsOpen.value"
       :recovery="app.recoveryStatus.value"
       :saving="app.isSavingSettings.value"
@@ -252,10 +259,6 @@ watch(app.pluginEnterSignal, () => {
       :statistics="app.usageStatistics.value"
       :statistics-error="app.usageStatisticsError.value"
       @edit="app.applySettingsEdit"
-      @memory-clear="app.memory.clearAll()"
-      @memory-forget="app.memory.forgetFact($event)"
-      @memory-observe-now="app.observeMemoryNow"
-      @memory-pin="app.memory.togglePin($event)"
       @recover="app.recoverHistory"
       @close="app.closeSettings"
       @save="app.saveSettings"

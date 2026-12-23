@@ -56,6 +56,7 @@ describe('DeepSeek web tools', () => {
   it('supports other local-tool models without borrowing their credentials', () => {
     const settings = ref(buildDefaultSettings())
     const model = createAddedModelDraft('kimi', [])
+    model.model = 'kimi-k3'
     model.apiKey = 'kimi-key'
     settings.value.customModels = [model]
     settings.value.activeConfigId = model.id
@@ -71,7 +72,7 @@ describe('DeepSeek web tools', () => {
     model.capabilities.protocol = 'responses'
     model.provider = 'openai'
     model.capabilities.nativeWebSearch = true
-    expect(getSendSettingsError(settings.value)).toContain('Chat Completions')
+    expect(getSendSettingsError(settings.value)).toBeNull()
   })
 
   it('migrates old settings as disabled and preserves Tavily when disabled', () => {

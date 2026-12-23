@@ -255,6 +255,10 @@ async function createHttpFailureMessage(label: string, response: HttpResponse): 
   if (containsImageInputUnsupportedError(detail)) {
     return `${label} 当前模型仅支持文本输入，不支持图片。请切换支持图片的供应商后再发送。`
   }
+  if (/unsupported|not supported|does not support|unknown (?:parameter|field)|不支持/i.test(detail)) {
+    if (/reasoning|thinking|推理|思考/i.test(detail)) return `${label} 不支持所选思考参数，请切换至「自动」。${detail}`
+    if (/web_search|web search|联网搜索/i.test(detail)) return `${label} 不支持原生联网，请关闭「联网」。${detail}`
+  }
   const statusText = response.statusText.trim()
   if (!detail) return statusText ? `${label} 请求失败：${response.status} ${statusText}` : `${label} 请求失败：${response.status}`
   return `${label} 请求失败：${response.status} ${detail}`
@@ -285,7 +289,7 @@ function formatResponseDetail(text: string): string {
     const error = typeof payload.error === 'object' && payload.error !== null
       ? payload.error as Record<string, unknown>
       : {}
-    const values = [error.message, error.code, payload.message, payload.code]
+    const values = [error.message, error.code, error.param, payload.message, payload.code]
       .filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
     return [...new Set(values.map((value) => value.trim()))].join(' ')
   } catch {

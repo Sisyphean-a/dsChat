@@ -16,7 +16,6 @@ import { buildRequestMessages } from './chatAppRetry'
 export interface TurnPlanRequest {
   settings: ActiveProviderSettings
   systemPrompt: string
-  memorySection?: string
   thinkingLevel: ActiveProviderSettings['reasoningLevel']
   toolSettings: ToolSettings
 }
@@ -79,17 +78,10 @@ export function createTurnPlan(options: {
       visualRequested: /(?:用|做成|画|绘制|生成)(?:一[张个幅])?\s*(?:可视化卡片|对比卡片|图表|柱状图|折线图|饼图|时间线|OpenUI)/i.test(input),
       directImageInput,
       imageToolAvailable: tools.some((tool) => tool.requiresImageAttachment),
-      memorySection: options.request.memorySection,
       nativeWebSearch: providerSupportsNativeWebSearch(options.request.settings),
       tools: tools.map((tool) => tool.definition),
     }),
   )
-
-  if (options.request.toolSettings.enabled
-    && !providerSupportsToolCalling(options.request.settings)
-    && !providerSupportsNativeWebSearch(options.request.settings)) {
-    throw new Error(`${options.request.settings.label} 当前配置暂不支持工具调用。`)
-  }
 
   return {
     localPresentation,

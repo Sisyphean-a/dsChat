@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildDefaultSettings, createAddedModelDraft } from '../constants/providers'
 import { canActiveConversationSearchWeb, getSendSettingsError, normalizeSettings } from './chatAppSettings'
 
-it('refreshes unchanged provider presets without replacing a selected legacy model or a curated list', () => {
+it('preserves saved model lists and selections without injecting new defaults', () => {
   const settings = buildDefaultSettings()
   const openai = createAddedModelDraft('openai', [])
   openai.modelOptions = ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6', 'gpt-5.6-terra', 'gpt-5.6-luna']
@@ -11,7 +11,7 @@ it('refreshes unchanged provider presets without replacing a selected legacy mod
   curated.modelOptions = ['my-proxy', 'MiniMax-M3']
   settings.customModels = [openai, curated]
   const normalized = normalizeSettings(settings)
-  expect(normalized.customModels[0]?.modelOptions).toEqual(expect.arrayContaining(['gpt-6.1-sol', openai.model]))
+  expect(normalized.customModels[0]?.modelOptions).toEqual(openai.modelOptions)
   expect(normalized.customModels[0]?.model).toBe(openai.model)
   expect(normalized.customModels[1]?.modelOptions).toEqual(curated.modelOptions)
   expect(normalizeSettings(normalized)).toEqual(normalized)
@@ -42,6 +42,7 @@ describe('getSendSettingsError', () => {
     const settings = buildDefaultSettings()
     settings.toolSettings.builtinTools.deepseekWeb = { enabled: false }
     const openai = createAddedModelDraft('openai', [])
+    openai.model = 'gpt-5.4'
     openai.apiKey = 'sk-openai'
     settings.customModels = [openai]
     settings.activeConfigId = openai.id
@@ -56,6 +57,7 @@ describe('getSendSettingsError', () => {
     const settings = buildDefaultSettings()
     settings.toolSettings.builtinTools.deepseekWeb = { enabled: false }
     const openai = createAddedModelDraft('openai', [])
+    openai.model = 'gpt-5.4'
     openai.apiKey = 'sk-openai'
     openai.baseUrl = 'https://proxy.example.com/v1'
     openai.capabilities = {
@@ -73,10 +75,11 @@ describe('getSendSettingsError', () => {
     expect(error).toBeNull()
   })
 
-  it('rejects local tools when the provider is still configured for responses protocol', () => {
+  it('does not block Responses when local tools are configured', () => {
     const settings = buildDefaultSettings()
     settings.toolSettings.builtinTools.deepseekWeb = { enabled: false }
     const openai = createAddedModelDraft('openai', [])
+    openai.model = 'gpt-5.4'
     openai.apiKey = 'sk-openai'
     openai.baseUrl = 'https://proxy.example.com/v1'
     openai.capabilities = {
@@ -91,7 +94,7 @@ describe('getSendSettingsError', () => {
     settings.toolSettings.builtinTools.tavilySearch.apiKey = 'tvly-key'
 
     const error = getSendSettingsError(normalizeSettings(settings))
-    expect(error).toBe('OpenAI 当前配置暂不支持工具调用。')
+    expect(error).toBeNull()
   })
 
   it('requires at least one enabled builtin tool when tool calling is enabled', () => {
@@ -161,15 +164,15 @@ describe('normalizeSettings', () => {
       reasoning: true,
       toolCalling: true,
     })
-    expect(normalized.deepseek.reasoningLevel).toBe('high')
+    expect(normalized.deepseek.reasoningLevel).toBe('auto')
     expect(normalized.customModels[0]?.capabilities).toEqual({
       imageInput: true,
-      nativeWebSearch: true,
+      nativeWebSearch: false,
       protocol: 'responses',
       reasoning: true,
       toolCalling: false,
     })
-    expect(normalized.customModels[0]?.reasoningLevel).toBe('medium')
+    expect(normalized.customModels[0]?.reasoningLevel).toBe('auto')
   })
 
   it('keeps fixed-provider image capability disabled during normalization', () => {
@@ -183,7 +186,7 @@ describe('normalizeSettings', () => {
     const normalized = normalizeSettings(settings)
 
     expect(normalized.deepseek.capabilities.imageInput).toBe(false)
-    expect(normalized.deepseek.capabilities.reasoning).toBe(false)
+    expect(normalized.deepseek.capabilities.reasoning).toBe(true)
   })
 
   it('migrates legacy tavilyApiKey into builtin tavily config', () => {
@@ -266,10 +269,10 @@ describe('canActiveConversationSearchWeb', () => {
     expect(canActiveConversationSearchWeb(settings)).toBe(true)
   })
 
-  it('returns false for OpenAI models when native web search capability is disabled', () => {
+  it('offers search for a newly discovered Responses model', () => {
     const settings = buildDefaultSettings()
     const openai = createAddedModelDraft('openai', [])
-    openai.model = 'gpt-5.5'
+    openai.model = 'gpt-6.2-sol'
     openai.capabilities = {
       ...openai.capabilities,
       nativeWebSearch: false,
@@ -278,7 +281,7 @@ describe('canActiveConversationSearchWeb', () => {
     settings.activeConfigId = openai.id
     settings.toolSettings.enabled = false
 
-    expect(canActiveConversationSearchWeb(settings)).toBe(false)
+    expect(canActiveConversationSearchWeb(settings)).toBe(true)
   })
 
   it('returns true when tavily search is enabled with api key on tool orchestrator providers', () => {

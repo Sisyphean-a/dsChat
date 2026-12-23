@@ -11,7 +11,6 @@ import {
 } from '../composables/chatAppSettings'
 import { normalizeToolSettings } from '../composables/chatAppToolSettings'
 import { normalizeQuickEntries } from '../constants/quickTasks'
-import { normalizeMemorySettings } from '../constants/memory'
 import { normalizeThinkingLevel } from '../constants/thinking'
 import type {
   AddableProviderId,
@@ -62,7 +61,6 @@ export function migrateSettingsDoc(
       customModels: doc.customModels.map((item) => withMigratedThinkingLevel(item.provider, item, legacyThinking)),
       deepseek: withMigratedThinkingLevel('deepseek', doc.deepseek, legacyThinking),
       fontSize: doc.fontSize,
-      memory: normalizeMemorySettings(doc.memory),
       quickEntries: normalizeQuickEntries(doc.quickEntries),
       systemPrompt: typeof doc.systemPrompt === 'string' ? doc.systemPrompt : '',
       theme: doc.theme,
@@ -82,7 +80,6 @@ export function migrateSettingsDoc(
     activeConfigId: 'deepseek',
     customModels: [],
     quickEntries: normalizeQuickEntries(),
-    memory: normalizeMemorySettings(undefined),
     deepseek: withMigratedThinkingLevel('deepseek', {
       ...DEFAULT_SETTINGS.deepseek,
       apiKey: doc.apiKey ?? DEFAULT_SETTINGS.deepseek.apiKey,
@@ -128,7 +125,6 @@ function migrateLegacyMultiProviderDoc(
     activeConfigId: resolveLegacyActiveConfigId(doc.activeProvider, customModels),
     customModels,
     quickEntries: normalizeQuickEntries(),
-    memory: normalizeMemorySettings(undefined),
     deepseek: withMigratedThinkingLevel('deepseek', deepseek, doc.providerThinking, true),
     fontSize: doc.fontSize ?? DEFAULT_SETTINGS.fontSize,
     systemPrompt: '',

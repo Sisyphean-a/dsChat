@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { buildDefaultSettings, createAddedModelDraft } from '../constants/providers'
 import type { BaseDoc, ConversationDoc, SessionDoc } from '../types/chat'
 import {
@@ -22,6 +25,38 @@ describe('utools storage routing', () => {
     delete window.utools
     window.localStorage.clear()
     vi.unstubAllGlobals()
+  })
+
+  it('仅同步设置时将旧会话迁入插件目录，更新后不依赖原页面存储，删除后不会复活', async () => {
+    const directory = createPluginDirectory()
+    const old = createConversation('old', '旧会话')
+    window.localStorage.setItem(`dsChat/doc/${old._id}`, JSON.stringify(old))
+    installMockUtools()
+    startPreload(directory)
+    expect(await loadConversations()).toEqual([old])
+    await saveConversation(createConversation('new', '新会话', 2))
+
+    vi.stubGlobal('window', createWindowMock())
+    installMockUtools()
+    startPreload(directory)
+    expect((await loadConversations()).map(item => item.id)).toEqual(['new', 'old'])
+    await deleteConversation(old)
+    startPreload(directory)
+    expect((await loadConversations()).map(item => item.id)).toEqual(['new'])
+  })
+
+  it('插件目录不可写时显式失败并保留可重试的旧会话', async () => {
+    const directory = createPluginDirectory()
+    const old = createConversation('old', '旧会话')
+    const key = `dsChat/doc/${old._id}`
+    window.localStorage.setItem(key, JSON.stringify(old))
+    installMockUtools()
+    startPreload(directory)
+    vi.spyOn(window.dsChatDocuments!, 'write').mockImplementationOnce(() => { throw new Error('磁盘已满') })
+    await expect(loadConversations()).rejects.toThrow('磁盘已满')
+    expect(window.localStorage.getItem(key)).toBe(JSON.stringify(old))
+    expect(await loadConversations()).toEqual([old])
+    expect(window.localStorage.getItem(key)).toBeNull()
   })
 
   it('persists settings in localStorage when utools is unavailable', async () => {
@@ -295,7 +330,7 @@ describe('utools storage routing', () => {
       baseUrl: 'https://api.openai.com/v1',
       capabilities: {
         imageInput: true,
-        nativeWebSearch: true,
+        nativeWebSearch: false,
         protocol: 'responses',
         reasoning: true,
         toolCalling: false,
@@ -394,6 +429,21 @@ function readRevisionNumber(revision?: string): number {
 
 function cloneSerializable<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
+}
+
+function createPluginDirectory(): string {
+  mkdirSync('.tmp', { recursive: true })
+  const directory = mkdtempSync('.tmp/plugin-test-')
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
+  return directory
+}
+
+function startPreload(directory: string): void {
+  runInNewContext(readFileSync('preload.js', 'utf8'), {
+    window,
+    require: createRequire(import.meta.url),
+    utools: { getPluginLocalDataPath: () => directory },
+  })
 }
 
 function createWindowMock(): Window & typeof globalThis {

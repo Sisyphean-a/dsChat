@@ -44,7 +44,7 @@ import { syncQuickFeatures } from '../services/quickFeatures'
 import { useQuickTask } from './useQuickTask'
 import { createProviderStream } from '../services/ai/providerStream'
 import { modelGroups, replySource, sameDestination, withModel, type ModelChoice } from './modelSelection'
-import { getToolSettingsError } from './chatAppToolSettings'
+import { canActiveSettingsSearchWeb } from './chatAppToolSettings'
 import { providerSupportsImageInput, providerSupportsToolCalling } from '../constants/providerCapabilities'
 import { getThinkingOptions } from '../constants/thinking'
 import { createChatAppProduction } from './chatAppProduction'
@@ -56,10 +56,8 @@ import {
   normalizeSettings,
 } from './chatAppSettings'
 import { resolveRetryableAssistantReply } from './chatAppRetry'
-import { createProviderCompletion } from '../services/ai/providerCompletion'
 import { fetchHttpAdapter } from '../services/ai/httpAdapter'
 import { defaultProviderAdapterRegistry } from '../services/ai/providerAdapter'
-import { createMemoryStore } from './useMemory'
 
 export function useChatApp() {
   const settings = ref<SettingsForm>(structuredClone(DEFAULT_SETTINGS))
@@ -100,10 +98,30 @@ export function useChatApp() {
   })
   const preparing = ref(false)
   const locked = computed(() => preparing.value || isSending.value)
-  const withoutTools = ref(false)
-  const requestSettings = computed(() => withoutTools.value
-    ? { ...settings.value, toolSettings: { ...settings.value.toolSettings, enabled: false } }
-    : settings.value)
+  const canSearch = computed(() => canActiveSettingsSearchWeb(activeChatConfig.value, settings.value.toolSettings, settings.value.deepseek.apiKey))
+  const webSearch = ref(canSearch.value)
+  watch([
+    () => activeChatConfig.value.configId,
+    () => activeChatConfig.value.model,
+    () => activeChatConfig.value.capabilities.protocol,
+    () => activeChatConfig.value.baseUrl,
+    canSearch,
+  ], () => { webSearch.value = canSearch.value }, { flush: 'sync' })
+  const requestSettings = computed(() => {
+    const search = canSearch.value && webSearch.value
+    const local = providerSupportsToolCalling(activeChatConfig.value)
+    const { toolSettings } = settings.value
+    const builtinTools = toolSettings.builtinTools
+    const enabled = local && toolSettings.enabled && (search || builtinTools.currentTime.enabled || builtinTools.qwenImage.enabled
+      || toolSettings.customTools.some(tool => tool.enabled))
+    return {
+      ...settings.value,
+      requestWebSearch: search,
+      toolSettings: { ...toolSettings, enabled, builtinTools: search ? builtinTools : {
+        ...builtinTools, deepseekWeb: { enabled: false }, tavilySearch: { ...builtinTools.tavilySearch, enabled: false },
+      } },
+    }
+  })
   const thinkingOptions = computed(() => {
     return getThinkingOptions(activeChatConfig.value.provider, activeChatConfig.value)
   })
@@ -132,33 +150,6 @@ export function useChatApp() {
     saveConversation,
     saveSession,
   })
-  const memory = createMemoryStore({
-    settings,
-    conversations,
-    completion: createProviderCompletion({
-      httpAdapter: fetchHttpAdapter,
-      providerAdapters: defaultProviderAdapterRegistry,
-    }),
-    resolveActiveSettings: () => getActiveProviderSettings(settings.value),
-  })
-  watch(() => settings.value.memory.enabled, () => memory.applySettings())
-  const pendingMemoryTurns = computed(() => {
-    const conversationId = activeConversationId.value
-    if (!conversationId) return 0
-    const conversation = conversations.value.find((item) => item.id === conversationId)
-    if (!conversation) return 0
-    const observedId = memory.observed.value[conversationId]
-    const index = observedId
-      ? conversation.messages.findIndex((message) => message.id === observedId)
-      : -1
-    return conversation.messages.slice(index + 1).filter((message) => message.role === 'user').length
-  })
-  async function observeMemoryNow(): Promise<void> {
-    const conversationId = activeConversationId.value
-    if (!conversationId || !confirmDestination()) return
-    await memory.observeTurn(conversationId, { force: true })
-  }
-
   const replyLifecycle = createChatAppProduction({
     onProviderUsage(provider, usage) {
       void usageStore.recordProvider(provider, usage).catch(reportUsageError)
@@ -176,10 +167,6 @@ export function useChatApp() {
     messages,
     openSettings: settingsActions.openSettings,
     pendingAttachments,
-    resolveMemorySection: (query) => memory.buildPromptSection(query),
-    onTurnCompleted: (conversationId, settings) => {
-      void memory.observeTurn(conversationId, { settings })
-    },
     settings: requestSettings,
     stoppedResponseMessage: STOPPED_RESPONSE_MESSAGE,
   })
@@ -231,8 +218,6 @@ export function useChatApp() {
     messages.value = []
     pendingAttachments.value = []
     isSending.value = false
-    await memory.initialize().catch(() => {})
-    memory.applySettings()
 
     if (isBrowserMode.value) {
       // environmentNotice.value = '当前为浏览器预览模式：使用浏览器本地存储保存设置与对话，不接入 uTools 数据库。'
@@ -270,18 +255,12 @@ export function useChatApp() {
 
   async function runReply(run: () => Promise<void>) {
     if (locked.value) return
-    const target = activeChatConfig.value
-    const toolError = getToolSettingsError(target, settings.value.toolSettings, settings.value.deepseek.apiKey)
-    const unsupported = Boolean(toolError) && !providerSupportsToolCalling(target)
-    if (unsupported && !window.confirm(`${toolError}\n本轮关闭本地工具继续？原生联网按模型设置执行。`)) return
-    withoutTools.value = unsupported
     try {
       if (!getSendSettingsError(requestSettings.value) && !confirmDestination()) return
       preparing.value = true
       await run()
     } finally {
       preparing.value = false
-      withoutTools.value = false
     }
   }
 
@@ -295,6 +274,7 @@ export function useChatApp() {
     const previousId = activeConversationId.value
     const previousMessages = messages.value
     preparing.value = true
+    webSearch.value = canSearch.value
     activeConversationId.value = id
     messages.value = cloneMessages(result)
     try {
@@ -327,6 +307,7 @@ export function useChatApp() {
       return
     }
 
+    webSearch.value = canSearch.value
     activeConversationId.value = null
     messages.value = []
     pendingAttachments.value = []
@@ -421,6 +402,7 @@ export function useChatApp() {
       && modelGroups(settings.value).some(group => group.configId === source.configId && group.models.includes(source.model))) {
       settings.value = withModel(settings.value, source)
     }
+    if (activeConversationId.value !== conversation.id) webSearch.value = canSearch.value
     activeConversationId.value = conversation.id
     const restored = finalizeStreamingMessages(conversation.messages, INTERRUPTED_RESPONSE_MESSAGE)
     messages.value = cloneMessages(restored.messages)
@@ -458,17 +440,15 @@ export function useChatApp() {
   }
 
   async function recoverHistory(): Promise<void> {
-    if (!hasUtools()) return
+    if (!hasUtools() || recoveryStatus.value.scanning) return
+    // 扫描失败后的重试只重新检查，不代替用户确认导入。
+    if (!recoveryStatus.value.availableConversations) return scanHistory()
     recoveryStatus.value = { ...recoveryStatus.value, scanning: true, error: null }
     try {
       const remote = await loadRemoteConversations()
       const result = mergeRecoveredConversations(conversations.value, remote)
-      const previousSizes = new Map(conversations.value.map((item) => [item.id, item.messages.length]))
-      for (const conversation of result.conversations) {
-        const previousSize = previousSizes.get(conversation.id)
-        if (previousSize === undefined || previousSize < conversation.messages.length) {
-          await saveLocalDoc(conversation)
-        }
+      for (const conversation of result.changed) {
+        await saveLocalDoc(conversation)
       }
       conversations.value = sortConversations(result.conversations)
       recoveryStatus.value = {
@@ -547,13 +527,10 @@ export function useChatApp() {
     isSidebarCollapsed,
     lastError,
     messages,
-    memory,
     quick,
     transferQuick,
     openSettings: settingsActions.openSettings,
     pendingAttachments,
-    pendingMemoryTurns,
-    observeMemoryNow,
     pluginEnterSignal: hostLifecycle.enterSignal,
     recoverHistory,
     recoveryStatus,
@@ -561,6 +538,8 @@ export function useChatApp() {
     retryableAssistantMessageId,
     thinkingLevel,
     thinkingOptions,
+    webSearch,
+    canSearch,
     removePendingAttachment,
     saveSettings: saveSettingsAction,
     settingsSaveError,

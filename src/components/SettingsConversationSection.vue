@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
+import { PhClockCounterClockwise } from '@phosphor-icons/vue'
 import ModelPicker from './ModelPicker.vue'
 import { UTOOLS_SESSION_IDLE_TIMEOUT_OPTIONS } from '../constants/storage'
 import type { ModelConfigOption, SettingsForm } from '../types/chat'
@@ -24,6 +26,14 @@ const sessionIdleTimeoutPickerOptions: ModelConfigOption[] = UTOOLS_SESSION_IDLE
   value: String(option.value),
 }))
 
+const recoveryNotice = ref('')
+watch(() => props.recovery?.recoveredConversations, (count, _, onCleanup) => {
+  recoveryNotice.value = count ? `已恢复 ${count} 个会话` : ''
+  if (!count) return
+  const timer = setTimeout(() => { recoveryNotice.value = '' }, 2500)
+  onCleanup(() => clearTimeout(timer))
+})
+
 function selectSessionIdleTimeout(value: string): void {
   const option = UTOOLS_SESSION_IDLE_TIMEOUT_OPTIONS.find((item) => item.value === Number(value))
   if (option) {
@@ -37,69 +47,82 @@ function updateSystemPrompt(event: Event): void {
 </script>
 
 <template>
-  <section class="settings-page" aria-labelledby="settings-conversation-title">
-    <header class="page-heading">
-      <h3 id="settings-conversation-title">对话</h3>
-    </header>
-
+  <section class="settings-page" aria-label="对话">
     <div class="settings-grid">
-      <article class="setting-card">
-        <div class="setting-card-head">
-          <h4>系统提示词</h4>
-        </div>
+      <article class="settings-group">
+        <h4>系统提示词 <small>应用于普通对话，不影响快捷任务</small></h4>
         <textarea
           class="system-prompt-input"
           :disabled="props.saving"
           :value="props.settings.systemPrompt"
           aria-label="系统提示词"
-          placeholder="例如：言简意赅，避免大段回复"
+          placeholder="例如：我使用 Windows 11，请用中文简洁回答，优先提供可执行的命令。"
           rows="5"
           @input="updateSystemPrompt"
         ></textarea>
       </article>
 
-      <article class="setting-card">
-        <div class="setting-card-head">
-          <div>
-            <h4>会话</h4>
-            <p>控制离开 uTools 多久后以新对话打开。</p>
+      <article class="settings-group">
+        <h4>会话</h4>
+        <div class="settings-list">
+          <div class="preference-row">
+            <span class="preference-icon"><PhClockCounterClockwise :size="20" /></span>
+            <div>
+              <strong>自动开始新对话</strong>
+              <small>离开 uTools 超过设定时间后，再次打开时新建对话</small>
+            </div>
+            <div class="preference-picker">
+              <ModelPicker
+                class="session-idle-timeout-picker"
+                :disabled="props.saving"
+                :model-value="String(props.settings.utoolsSessionIdleTimeoutMinutes)"
+                :options="sessionIdleTimeoutPickerOptions"
+                panel-direction="down"
+                @select="selectSessionIdleTimeout"
+              />
+            </div>
           </div>
         </div>
-        <ModelPicker
-          class="session-idle-timeout-picker"
-          :disabled="props.saving"
-          :model-value="String(props.settings.utoolsSessionIdleTimeoutMinutes)"
-          :options="sessionIdleTimeoutPickerOptions"
-          panel-direction="down"
-          @select="selectSessionIdleTimeout"
-        />
       </article>
-
-      <article class="setting-card">
-        <div class="setting-card-head">
-          <div>
-            <h4>历史记录</h4>
-            <p>从 uTools 数据库找回插件更新后不见的旧会话；只补进本机，不改变上传模式，也不上传数据。</p>
-          </div>
-        </div>
-        <p v-if="props.recovery?.error" class="settings-save-error" role="alert">{{ props.recovery.error }}</p>
-        <p v-else-if="props.recovery?.scanning" class="field-hint">正在检查…</p>
-        <p v-else-if="props.recovery?.recoveredConversations" class="field-hint">
-          已恢复 {{ props.recovery.recoveredConversations }} 个会话 / {{ props.recovery.recoveredMessages }} 条消息。
-        </p>
-        <p v-else-if="props.recovery?.availableConversations" class="field-hint">
-          发现 {{ props.recovery.availableConversations }} 个会话 / {{ props.recovery.availableMessages }} 条消息可恢复。
-        </p>
-        <p v-else class="field-hint">没有发现可恢复的旧会话。</p>
-        <button
-          type="button"
-          class="ghost-button"
-          :disabled="props.saving || props.recovery?.scanning || !props.recovery?.availableConversations"
-          @click="emit('recover')"
-        >
-          恢复历史记录
+      <div
+        v-if="props.recovery && !props.recovery.scanning && (props.recovery.error || props.recovery.availableConversations)"
+        class="recovery-row"
+      >
+        <span v-if="props.recovery.error" class="settings-save-error" role="alert">{{ props.recovery.error }}</span>
+        <span v-else>发现 {{ props.recovery.availableConversations }} 个可恢复的会话</span>
+        <button type="button" class="ghost-button recovery-action" :disabled="props.saving" @click="emit('recover')">
+          {{ props.recovery.error ? '重试' : '立即恢复' }}
         </button>
-      </article>
+      </div>
+      <div v-if="recoveryNotice" class="recovery-notice" role="status">{{ recoveryNotice }}</div>
     </div>
   </section>
 </template>
+
+<style scoped>
+.recovery-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.recovery-action {
+  flex: none;
+  color: var(--accent);
+}
+
+.recovery-notice {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg);
+  pointer-events: none;
+}
+</style>

@@ -5,38 +5,15 @@ import ProviderCapabilitiesEditor from './ProviderCapabilitiesEditor.vue'
 import type { ProviderSettings } from '../types/chat'
 
 describe('ProviderCapabilitiesEditor', () => {
-  it('shows local tool calling as unavailable on responses protocol', () => {
-    const wrapper = mount(ProviderCapabilitiesEditor, {
-      props: {
-        expanded: true,
-        provider: 'openai',
-        settings: createProviderSettings({
-          capabilities: {
-            ...getDefaultProviderCapabilities('openai'),
-            nativeWebSearch: false,
-            toolCalling: true,
-          },
-        }),
-      },
-    })
-
-    const toolInput = wrapper.findAll('label.switch-row')
-      .find((item) => item.text().includes('工具调用'))
-      ?.find('input')
-    expect(toolInput?.attributes('disabled')).toBeDefined()
-    expect(toolInput?.element.checked).toBe(false)
-  })
-
   it('emits only the protocol edit when switching to Chat Completions', async () => {
     const wrapper = mount(ProviderCapabilitiesEditor, {
       props: {
-        expanded: true,
         provider: 'openai',
         settings: createProviderSettings(),
       },
     })
 
-    await wrapper.get('select').setValue('chat_completions')
+    await wrapper.get('button[aria-pressed="false"]').trigger('click')
 
     expect(wrapper.emitted('updateCapability')).toEqual([['protocol', 'chat_completions']])
   })
@@ -44,7 +21,6 @@ describe('ProviderCapabilitiesEditor', () => {
   it('hides the fixed DeepSeek protocol', () => {
     const wrapper = mount(ProviderCapabilitiesEditor, {
       props: {
-        expanded: true,
         provider: 'deepseek',
         settings: createProviderSettings({
           capabilities: getDefaultProviderCapabilities('deepseek'),
@@ -53,7 +29,7 @@ describe('ProviderCapabilitiesEditor', () => {
       },
     })
 
-    expect(wrapper.find('select').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('协议')
   })
 })
