@@ -8,6 +8,7 @@ import {
 import type { MessageMapping } from '../services/ai/messageMapping'
 import type { ProviderConversationMessage } from '../services/ai/providerAdapter'
 import { buildSystemPrompt } from '../services/ai/systemPrompt'
+import { markdownVisuals } from '../services/markdownVisuals'
 import type { AiTool } from '../services/ai/toolTypes'
 import { replySource, sameDestination } from './modelSelection'
 import { buildRequestMessages } from './chatAppRetry'
@@ -21,6 +22,7 @@ export interface TurnPlanRequest {
 }
 
 export interface TurnPlan {
+  localPresentation?: string
   attachments: MessageAttachment[]
   directImageInput: boolean
   messages: ProviderConversationMessage[]
@@ -50,8 +52,17 @@ export function createTurnPlan(options: {
       delete message.reasoningContent
     }
   }
-  const attachments = requestMessages.at(-1)?.attachments ?? []
-  const localToolsAvailable = options.request.toolSettings.enabled
+  const current = requestMessages.at(-1)
+  const attachments = current?.attachments ?? []
+  // 仅重排上一条回答时不声明本地函数，避免模型把展示语法误发为工具调用。
+  const previous = requestMessages.at(-2)
+  const input = current?.content.trim() ?? ''
+  const format = input.match(/^(?:请)?(?:把(?:以上|上面|上一条)(?:内容|回答)?)?(?:使用|用|改成|换成|改用|做成)(可视化?卡片|可视化|对比卡片|卡片|图表|柱状图|折线图|饼图|时间线|OpenUI)(?:展示|呈现|对比|比较|梳理)?(?:一下)?[。！!]?$/i)?.[1]
+  const presentationOnly = !attachments.length && previous?.role === 'assistant' && Boolean(format)
+  const localPresentation = presentationOnly && /卡片|可视化/.test(format ?? '')
+    ? markdownVisuals(previous.content.replace(/\r\n?/g, '\n'), true).map(block => `\`\`\`openui\n${block.code}\n\`\`\``).join('\n\n')
+    : undefined
+  const localToolsAvailable = options.request.toolSettings.enabled && !presentationOnly
     && providerSupportsToolCalling(options.request.settings)
   const tools = localToolsAvailable
     ? options.resolveTools(options.request.toolSettings, attachments)
@@ -64,6 +75,8 @@ export function createTurnPlan(options: {
     buildSystemPrompt({
       attachments,
       customPrompt: options.request.systemPrompt,
+      presentationOnly,
+      visualRequested: /(?:用|做成|画|绘制|生成)(?:一[张个幅])?\s*(?:可视化卡片|对比卡片|图表|柱状图|折线图|饼图|时间线|OpenUI)/i.test(input),
       directImageInput,
       imageToolAvailable: tools.some((tool) => tool.requiresImageAttachment),
       memorySection: options.request.memorySection,
@@ -79,6 +92,7 @@ export function createTurnPlan(options: {
   }
 
   return {
+    localPresentation,
     attachments,
     directImageInput,
     messages,

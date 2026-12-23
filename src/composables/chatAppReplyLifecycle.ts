@@ -237,27 +237,32 @@ async function consumeReply(
   }
 }
 
-function chooseReplyStream(
+async function* chooseReplyStream(
   state: LifecycleState,
   request: ReplyRequest,
   signal: AbortSignal,
-): AsyncIterable<ReplyStreamEvent> {
+): AsyncGenerator<ReplyStreamEvent> {
   const plan = createTurnPlan({
     messageMapping: state.options.messageMapping,
     messages: state.options.messages.value,
     request,
     resolveTools: state.options.resolveTools,
   })
+  if (plan.localPresentation) {
+    yield { type: 'content', content: plan.localPresentation }
+    return
+  }
   if (plan.useToolOrchestrator) {
-    return state.options.toolOrchestrator.stream({
+    yield* state.options.toolOrchestrator.stream({
       ...request,
       messages: plan.messages,
       signal,
       toolContext: { attachments: plan.attachments, settings: request.toolSettings },
       tools: plan.tools,
     })
+    return
   }
-  return streamDirectReply(state.options.providerStream, { ...request, messages: plan.messages, signal })
+  yield* streamDirectReply(state.options.providerStream, { ...request, messages: plan.messages, signal })
 }
 
 

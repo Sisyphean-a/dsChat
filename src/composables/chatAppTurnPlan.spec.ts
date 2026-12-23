@@ -17,6 +17,41 @@ const attachment: MessageAttachment = {
 }
 
 describe('createTurnPlan', () => {
+  it.each([
+    ['使用可视化卡片对比', false],
+    ['用图表展示一下', false],
+    ['联网查最新价格，使用可视化卡片对比', true],
+  ] as const)('区分纯展示追问与需要查证的问题：%s', (content, needsTools) => {
+    const [user, reply] = userMessage()
+    const plan = createTurnPlan({
+      messageMapping,
+      messages: [
+        { ...user, id: 'previous-user', content: '对比两个模型' },
+        { ...reply, id: 'previous-answer', status: 'done', content: '甲速度快，乙价格低' },
+        { ...user, content }, reply,
+      ],
+      request: request({ model: 'deepseek-flash', toolSettings: enabledToolSettings() }),
+      resolveTools: () => [imageTool()],
+    })
+    expect(plan.useToolOrchestrator).toBe(needsTools)
+    expect(plan.tools.length).toBe(needsTools ? 1 : 0)
+    expect(plan.messages[0]?.content).toContain('```openui')
+  })
+
+  it.each([
+    ['什么是比较优势？', false],
+    ['解释一下：function update(patch) { save(patch) }', false],
+    ['折线图和柱状图有什么区别？', false],
+    ['画一张折线图：周一 3 件，周二 5 件', true],
+  ] as const)('仅在请求可视化时附带展示语法：%s', (content, visual) => {
+    const [user, reply] = userMessage()
+    const plan = createTurnPlan({
+      messageMapping, messages: [{ ...user, content }, reply],
+      request: request({ model: 'deepseek-flash' }), resolveTools: () => [],
+    })
+    expect(plan.messages[0]?.content.includes('```openui')).toBe(visual)
+  })
+
   it('sends images straight to a vision model when no image tool is available', () => {
     const tools = vi.fn(() => [])
     const plan = createTurnPlan({
@@ -31,6 +66,7 @@ describe('createTurnPlan', () => {
     expect(plan.useToolOrchestrator).toBe(false)
     expect(plan.messages.at(-1)?.attachments).toEqual([attachment])
     expect(plan.messages[0]?.content).toContain('当前模型可以直接查看')
+    expect(plan.messages[0]?.content).not.toContain('```openui')
   })
 
   it('routes images to the image tool and strips them from provider messages', () => {

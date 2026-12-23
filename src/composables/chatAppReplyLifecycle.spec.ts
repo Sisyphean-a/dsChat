@@ -35,6 +35,31 @@ describe('ReplyLifecycle', () => {
     expect(state.persistConversation).toHaveBeenCalledTimes(2)
   })
 
+  it('使用可视卡片对比时直接复用上轮表格，不再请求模型生成 HTML', async () => {
+    const state = createState()
+    const stream = vi.fn(async function* () { throw new Error('不应重新请求') })
+    const lifecycle = createReplyLifecycle({
+      ...state,
+      getAbortController: () => state.controller.value,
+      messageMapping,
+      notifyNewConversation: vi.fn(),
+      openSettings: vi.fn(),
+      providerStream: { stream },
+      toolOrchestrator: { stream },
+      setAbortController: controller => { state.controller.value = controller },
+    })
+    state.activeConversationId.value = 'tcp-udp'
+    state.messages.value = [
+      { id: 'q', role: 'user', createdAt: 1, status: 'done', content: '给我讲讲什么是udp什么是tcp，两者的差异' },
+      { id: 'a', role: 'assistant', createdAt: 2, status: 'done', content: '两者都是传输层协议。\n\n|对比项|TCP|UDP|\n|---|---|---|\n|连接|面向连接|无连接|\n|可靠性|保证送达|不保证送达|' },
+    ]
+    state.draftMessage.value = '使用可视卡片对比'
+    await lifecycle.send()
+    expect(stream).not.toHaveBeenCalled()
+    expect(state.messages.value.at(-1)).toMatchObject({ status: 'done', content: expect.stringContaining('```openui') })
+    expect(state.messages.value.at(-1)?.content).toContain('不保证送达')
+  })
+
   it('prepends the configured system prompt to provider messages', async () => {
     const state = createState()
     state.settings.value.systemPrompt = '言简意赅，避免大段回复'

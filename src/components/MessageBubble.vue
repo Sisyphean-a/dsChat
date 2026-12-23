@@ -292,27 +292,26 @@ watch(
     </div>
 
     <article :class="bubbleClass" :data-message-id="props.message.id">
-    <p v-if="isAssistantMessage && props.message.source" class="message-role">
-      {{ props.message.source.label }} · {{ props.message.source.model }}
-    </p>
-
-    <section v-if="hasProcessTimeline" class="process-block" :class="{ expanded: isProcessExpanded }">
-      <button class="process-toggle" type="button" @click="toggleProcessTimeline">
+    <header v-if="(isAssistantMessage && props.message.source) || hasProcessTimeline" class="reply-header">
+      <span v-if="isAssistantMessage && props.message.source" class="message-role">
+        {{ props.message.source.label }} · {{ props.message.source.model }}
+      </span>
+      <button v-if="hasProcessTimeline" class="process-toggle" type="button" :aria-expanded="isProcessExpanded" @click="toggleProcessTimeline">
         <span>{{ processLabel }}</span>
         <svg class="process-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="6 9 12 15 18 9"></polyline>
         </svg>
       </button>
-      <div class="process-panel" :class="{ expanded: isProcessExpanded }">
-        <div class="process-inner">
-          <ul class="process-list">
-            <li v-for="item in processTimeline" :key="item.id" class="process-item" :class="[`is-${item.type}`, `is-${item.status}`]">
-              <p class="process-text">{{ item.text }}</p>
-            </li>
-          </ul>
-        </div>
+    </header>
+    <div v-if="hasProcessTimeline" class="process-panel" :class="{ expanded: isProcessExpanded }" :aria-hidden="!isProcessExpanded">
+      <div class="process-inner">
+        <ul class="process-list">
+          <li v-for="item in processTimeline" :key="item.id" class="process-item" :class="[`is-${item.type}`, `is-${item.status}`]">
+            <p class="process-text">{{ item.text }}</p>
+          </li>
+        </ul>
       </div>
-    </section>
+    </div>
 
     <AssistantMessageContent
       v-if="isAssistantMessage && displayedContent.trim()"
