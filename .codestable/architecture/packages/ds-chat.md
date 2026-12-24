@@ -9,7 +9,7 @@ scope: package:ds-chat
 对外入口只有两类：
 
 - uTools：`plugin.json` 定义 `dist/index.html` 入口、插件指令和开发态地址；`src/services/utools.ts` 是对 uTools 数据库和生命周期的隔离层。
-- 构建产物：`npm run build:offline` 重新构建 `dist/`，再由 `scripts/prepare-offline-package.mjs` 全量重建 `package/`，不保留旧 chunk。打包目录包含本次构建、根目录 `logo.png`、清单声明的 `preload.js` 和脱离开发态配置的 `plugin.json`。
+- 构建产物：`npm run build:offline` 重新构建 `dist/`，再由 `scripts/prepare-offline-package.mjs` 全量重建 `package/`，不保留旧 chunk。打包目录包含本次构建、根目录 `logo.png`、`preload/` 和脱离开发态配置的 `plugin.json`。uTools 7.8 要求 `.js` 入口并用 CommonJS 加载，开发和离线清单均指向 `preload/preload.js`，必须保留同目录声明 `commonjs` 的 `package.json`，避免继承仓库根的 ESM 类型。
 - uTools 发布包不得在运行时从网络加载可执行脚本。`src/services/messageAttachments.ts` 从包内脚本生成图片压缩 Worker 所需的 Blob URL；`vite.config.ts` 移除压缩库在主线程入口和内联脚本里的远程默认地址。仅安装 npm 依赖并不能消除库的运行时 CDN 加载。
 
 应用内部的组合根是 `src/App.vue` → `src/composables/useChatApp.ts`。组件不能直接调用 Provider 或存储服务；它们通过 `useChatApp` 暴露的状态和动作工作。
@@ -53,7 +53,8 @@ src/
 
 `services/utools.ts` 始终先保存本地副本：
 
-- 浏览器预览只读写 `localStorage`。uTools 中 `services/localDocStorage.ts` 经 `preload.js` 将文档按 ID 原子替换到 `getPluginLocalDataPath()/documents/`，不依赖安装版本对应的页面存储。文件缺失时才迁移仍可读的 `dsChat/doc/` 旧记录，回读一致后移除旧键；文件读写错误不可当作空库。
+- 浏览器预览只读写 `localStorage`。uTools 中 `services/localDocStorage.ts` 经 `preload/preload.js` 按 ID 原子替换文档；`dsChatDocuments` 未注入时明确报错，不改用页面存储。uTools 7.8 使用 `getPath('userData')/ds-chat-local/documents/`；支持 `getPluginLocalDataPath()` 时优先使用其已有的 `documents/`，尚未建立时沿用仍可定位的旧文档目录，否则新建插件专属目录。两套目录不合并，不因读写失败切库。
+- 文件缺失时才迁移仍可读的 `dsChat/doc/` 旧记录，回读一致后移除旧键；文件读写错误不可当作空库。
 - uTools 的 `local-only` 不上传任何内容；`settings-only` 只同步设置；`all-data` 同步设置、会话和恢复用 session。
 - 设置本地缺失时才从远端恢复并回写本地；切出 `all-data` 时清理远端会话和 session。
 

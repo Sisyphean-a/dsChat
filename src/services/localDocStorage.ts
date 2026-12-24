@@ -37,7 +37,7 @@ export async function removeLocalDoc(id: string): Promise<void> {
 
 function pluginDocuments(): Window['dsChatDocuments'] {
   if (typeof window === 'undefined') return undefined
-  if (window.utools && 'getPluginLocalDataPath' in window.utools && !window.dsChatDocuments) {
+  if (window.utools && !window.dsChatDocuments) {
     throw new Error('插件本地存储未加载，请检查 preload.js。')
   }
   return window.dsChatDocuments

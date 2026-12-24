@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -14,36 +13,16 @@ afterEach(() => {
 
 describe('prepare-offline-package', () => {
   it('replaces the previous offline plugin directory with the current dist output', () => {
-    const fixtureDir = mkdtempSync(join(tmpdir(), 'dschat-package-'))
+    mkdirSync('.tmp', { recursive: true })
+    const fixtureDir = mkdtempSync(resolve('.tmp/dschat-package-'))
     tempDirs.push(fixtureDir)
 
     mkdirSync(join(fixtureDir, 'dist', 'assets'), { recursive: true })
     writeFileSync(join(fixtureDir, 'dist', 'index.html'), '<!doctype html><title>dsChat</title>')
     writeFileSync(join(fixtureDir, 'dist', 'assets', 'index.js'), 'console.log("ready")')
-    writeFileSync(
-      join(fixtureDir, 'plugin.json'),
-      JSON.stringify(
-        {
-          main: 'dist/index.html',
-          preload: 'preload.js',
-          logo: 'logo.png',
-          development: {
-            main: 'http://127.0.0.1:5173/index.html',
-          },
-          features: [
-            {
-              code: 'ds-chat',
-              cmds: ['dschat'],
-              explain: '多提供商 AI 对话插件',
-            },
-          ],
-        },
-        null,
-        2,
-      ),
-    )
+    copyFileSync('plugin.json', join(fixtureDir, 'plugin.json'))
+    cpSync('preload', join(fixtureDir, 'preload'), { recursive: true })
     writeFileSync(join(fixtureDir, 'logo.png'), 'fake-png-content')
-    writeFileSync(join(fixtureDir, 'preload.js'), 'window.__dsChatPreload = true')
     mkdirSync(join(fixtureDir, 'package', 'assets'), { recursive: true })
     writeFileSync(join(fixtureDir, 'package', 'assets', 'index-old.js'), 'console.log("stale")')
 
@@ -57,7 +36,17 @@ describe('prepare-offline-package', () => {
     expect(readFileSync(join(fixtureDir, 'package', 'assets', 'index.js'), 'utf8')).toContain('ready')
     expect(readFileSync(join(fixtureDir, 'package', 'index.html'), 'utf8')).toContain('dsChat')
     expect(readFileSync(join(fixtureDir, 'package', 'logo.png'), 'utf8')).toContain('fake-png-content')
-    expect(readFileSync(join(fixtureDir, 'package', 'preload.js'), 'utf8')).toContain('__dsChatPreload')
+    // Electron 22 只能用 CommonJS 加载入口；新版 Node 默认允许 require(ESM)，需关闭该能力。
+    const flags = process.allowedNodeEnvironmentFlags.has('--no-experimental-require-module')
+      ? ['--no-experimental-require-module'] : []
+    for (const cwd of [fixtureDir, join(fixtureDir, 'package')]) {
+      const load = spawnSync(process.execPath, [...flags, '-e', `
+        global.window = {}
+        require('./' + require('./plugin.json').preload)
+        require('node:assert/strict').equal(typeof window.dsChatDocuments.read, 'function')
+      `], { cwd, encoding: 'utf8' })
+      expect(load.status, load.stderr).toBe(0)
+    }
 
     const manifest = JSON.parse(
       readFileSync(join(fixtureDir, 'package', 'plugin.json'), 'utf8'),
@@ -65,7 +54,6 @@ describe('prepare-offline-package', () => {
 
     expect(manifest.main).toBe('index.html')
     expect(manifest.logo).toBe('logo.png')
-    expect(manifest.preload).toBe('preload.js')
     expect(manifest.development).toBeUndefined()
   })
 })

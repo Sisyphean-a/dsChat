@@ -19,6 +19,16 @@ vi.mock('../services/utools', () => ({
 import { hasUtools, loadConversations, loadRemoteConversations, loadSession, loadSettings, saveConversation } from '../services/utools'
 import { useChatApp } from './useChatApp'
 
+function createTestDocuments(): NonNullable<Window['dsChatDocuments']> {
+  const files = new Map<string, string>()
+  return {
+    read: id => files.get(id) ?? null,
+    write: (id, raw) => { files.set(id, raw) },
+    remove: id => { files.delete(id) },
+    list: () => [...files.keys()],
+  }
+}
+
 describe('useChatApp', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
@@ -109,7 +119,7 @@ describe('useChatApp', () => {
 
   it('扫描失败后重试只检查，确认恢复后才写入本地', async () => {
     vi.mocked(hasUtools).mockReturnValue(true)
-    vi.stubGlobal('window', { utools: { onPluginEnter: vi.fn(), onPluginOut: vi.fn() } })
+    vi.stubGlobal('window', { dsChatDocuments: createTestDocuments(), utools: { onPluginEnter: vi.fn(), onPluginOut: vi.fn() } })
     const remote = {
       _id: 'conversation/recover', id: 'recover', configId: 'deepseek', type: 'conversation' as const,
       createdAt: 1, updatedAt: 1, title: '待恢复', messages: [],
@@ -135,7 +145,7 @@ describe('useChatApp', () => {
     vi.mocked(hasUtools).mockReturnValue(true)
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
-    vi.stubGlobal('window', { utools: {
+    vi.stubGlobal('window', { dsChatDocuments: createTestDocuments(), utools: {
       onPluginEnter: (callback: typeof enter) => { enter = callback },
       onPluginOut: vi.fn(),
       getFeatures: () => [...commands].map(code => ({ code })),
@@ -165,7 +175,7 @@ describe('useChatApp', () => {
   it('keeps quick selection isolated until transfer and does not submit the translation twice', async () => {
     let enter!: (payload: PluginEnterPayload) => Promise<void>
     vi.mocked(hasUtools).mockReturnValue(true)
-    vi.stubGlobal('window', { utools: {
+    vi.stubGlobal('window', { dsChatDocuments: createTestDocuments(), utools: {
       onPluginEnter: (callback: typeof enter) => { enter = callback },
       onPluginOut: vi.fn(),
     } })
@@ -313,6 +323,7 @@ describe('useChatApp', () => {
     vi.mocked(hasUtools).mockReturnValue(true)
     let handlePluginEnter: ((payload: PluginEnterPayload) => void | Promise<void>) | undefined
     vi.stubGlobal('window', {
+      dsChatDocuments: createTestDocuments(),
       utools: {
         onPluginEnter: vi.fn((callback: (payload: PluginEnterPayload) => void | Promise<void>) => {
           handlePluginEnter = callback
@@ -339,6 +350,7 @@ describe('useChatApp', () => {
   it('uses the configured idle timeout when deciding whether to restore a session', async () => {
     vi.mocked(hasUtools).mockReturnValue(true)
     vi.stubGlobal('window', {
+      dsChatDocuments: createTestDocuments(),
       utools: {
         onPluginEnter: vi.fn(),
         onPluginOut: vi.fn(),

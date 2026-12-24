@@ -5,7 +5,7 @@ const BUILD_DIR = 'dist'
 const ENTRY_FILE = 'index.html'
 const LOGO_FILE = 'logo.png'
 const MANIFEST_FILE = 'plugin.json'
-const PRELOAD_FILE = 'preload.js'
+const PRELOAD_DIR = 'preload'
 const PACKAGE_DIR = 'package'
 
 main()
@@ -16,7 +16,7 @@ function main() {
   const buildEntryPath = resolve(buildDir, ENTRY_FILE)
   const manifestPath = resolve(rootDir, MANIFEST_FILE)
   const logoPath = resolve(rootDir, LOGO_FILE)
-  const preloadPath = resolve(rootDir, PRELOAD_FILE)
+  const preloadDir = resolve(rootDir, PRELOAD_DIR)
   const packageDir = resolve(rootDir, PACKAGE_DIR)
 
   ensurePathExists(buildEntryPath, '缺少 dist/index.html，请先执行 npm run build。')
@@ -25,14 +25,15 @@ function main() {
   const manifest = readPluginManifest(manifestPath)
   const offlineManifest = createOfflinePluginManifest(manifest)
   if (manifest.preload) {
-    ensurePathExists(preloadPath, 'plugin.json 声明了 preload，但根目录缺少 preload.js。')
+    ensurePathExists(join(preloadDir, 'preload.js'), '缺少 preload/preload.js。')
+    ensurePathExists(join(preloadDir, 'package.json'), '缺少 preload/package.json 的 CommonJS 声明。')
   }
 
   rmSync(packageDir, { force: true, recursive: true })
   cpSync(buildDir, packageDir, { recursive: true })
   copyFileSync(logoPath, join(packageDir, LOGO_FILE))
   if (manifest.preload) {
-    copyFileSync(preloadPath, join(packageDir, PRELOAD_FILE))
+    cpSync(preloadDir, join(packageDir, PRELOAD_DIR), { recursive: true })
   }
   writeFileSync(join(packageDir, MANIFEST_FILE), `${JSON.stringify(offlineManifest, null, 2)}\n`)
 

@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { buildDefaultSettings, createAddedModelDraft } from '../constants/providers'
@@ -45,6 +46,39 @@ describe('utools storage routing', () => {
     expect((await loadConversations()).map(item => item.id)).toEqual(['new'])
   })
 
+  it('uTools 7.8 可启动并保存本地设置，重开和宿主升级后沿用原文档', async () => {
+    const userData = createPluginDirectory()
+    const getPath = (name: string) => name === 'userData' ? userData : null
+    installMockUtools()
+    startPreloadWith({ getPath })
+    const settings = await loadSettings()
+    await saveSettings({ ...settings, theme: 'dark', utoolsUploadMode: 'local-only' })
+
+    const nativeDir = createPluginDirectory()
+    for (const host of [{ getPath }, { getPath, getPluginLocalDataPath: () => nativeDir }]) {
+      vi.stubGlobal('window', createWindowMock())
+      installMockUtools()
+      startPreloadWith(host)
+      expect((await loadSettings()).theme).toBe('dark')
+    }
+  })
+
+  it('新版已有文档时不混入旧目录，获取目录失败时不切换存储', async () => {
+    const nativeDir = createPluginDirectory()
+    const userData = createPluginDirectory()
+    const getPath = () => userData
+    installMockUtools()
+    startPreload(nativeDir)
+    await saveConversation(createConversation('native', '新版会话'))
+    startPreloadWith({ getPath })
+    await saveConversation(createConversation('legacy', '旧版会话'))
+    startPreloadWith({ getPath, getPluginLocalDataPath: () => nativeDir })
+    expect((await loadConversations()).map(item => item.id)).toEqual(['native'])
+
+    startPreloadWith({ getPath, getPluginLocalDataPath: () => { throw Object.assign(new Error('目录获取失败'), { code: 'ENOENT' }) } })
+    await expect(loadConversations()).rejects.toThrow('目录获取失败')
+  })
+
   it('插件目录不可写时显式失败并保留可重试的旧会话', async () => {
     const directory = createPluginDirectory()
     const old = createConversation('old', '旧会话')
@@ -57,6 +91,14 @@ describe('utools storage routing', () => {
     expect(window.localStorage.getItem(key)).toBe(JSON.stringify(old))
     expect(await loadConversations()).toEqual([old])
     expect(window.localStorage.getItem(key)).toBeNull()
+  })
+
+  it('uTools 7.8 未加载 preload 时阻止初始化，不使用页面存储冒充插件存储', async () => {
+    installMockUtools()
+    delete window.dsChatDocuments
+    await expect(loadSettings()).rejects.toThrow('preload.js')
+    await expect(saveSettings(buildDefaultSettings())).rejects.toThrow('preload.js')
+    expect(window.localStorage.length).toBe(0)
   })
 
   it('persists settings in localStorage when utools is unavailable', async () => {
@@ -371,6 +413,7 @@ function createSession(conversationId: string): SessionDoc {
 }
 
 function installMockUtools(initialDocs: StoredDoc[] = []) {
+  startPreload(createPluginDirectory())
   const docs = new Map(initialDocs.map((doc) => [doc._id, cloneSerializable(doc)]))
   const promises = {
     allDocs: vi.fn(async (prefix = '') => {
@@ -433,16 +476,20 @@ function cloneSerializable<T>(value: T): T {
 
 function createPluginDirectory(): string {
   mkdirSync('.tmp', { recursive: true })
-  const directory = mkdtempSync('.tmp/plugin-test-')
+  const directory = mkdtempSync(resolve('.tmp/plugin-test-'))
   onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
   return directory
 }
 
 function startPreload(directory: string): void {
-  runInNewContext(readFileSync('preload.js', 'utf8'), {
+  startPreloadWith({ getPluginLocalDataPath: () => directory })
+}
+
+function startPreloadWith(utools: { getPath?: (name: string) => string | null; getPluginLocalDataPath?: () => string }): void {
+  runInNewContext(readFileSync('preload/preload.js', 'utf8'), {
     window,
     require: createRequire(import.meta.url),
-    utools: { getPluginLocalDataPath: () => directory },
+    utools,
   })
 }
 
