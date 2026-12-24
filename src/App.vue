@@ -89,8 +89,7 @@ onMounted(async () => {
   try {
     await app.initialize()
   } catch (error) {
-    initializationError.value = `插件初始化失败，请检查存储后重新打开：${error instanceof Error ? error.message : String(error)}`
-    return
+    initializationError.value = `部分功能初始化失败：${error instanceof Error ? error.message : String(error)}`
   }
   requestComposerFocus()
 })
@@ -101,9 +100,8 @@ watch(app.pluginEnterSignal, () => {
 </script>
 
 <template>
-  <div v-if="initializationError" class="error-banner" role="alert">{{ initializationError }}</div>
-  <div v-else class="app-shell">
-    <QuickTaskPanel v-if="app.quick.active" :quick="app.quick" :groups="groups"
+  <div class="app-shell">
+    <QuickTaskPanel v-if="app.quick.active" :quick="app.quick" :groups="groups" :temporary="app.temporary.value"
       :transferring="app.isSending.value" @manage="app.openSettings" @transfer="app.transferQuick" />
     <template v-else>
     <SidebarPanel
@@ -151,8 +149,14 @@ watch(app.pluginEnterSignal, () => {
         </button>
       </header>
 
-      <div v-if="app.environmentNotice.value" class="environment-banner">
+      <div v-if="initializationError" class="error-banner" role="alert">{{ initializationError }}</div>
+      <div v-if="app.environmentNotice.value" class="environment-banner" role="status">
         {{ app.environmentNotice.value }}
+        <button v-if="app.temporary.value || app.canStartTemporary.value" type="button" class="environment-action"
+          :disabled="app.isSending.value || app.isSavingSettings.value || app.recoveryStatus.value.scanning"
+          @click="app.changeTemporaryMode">
+          {{ app.temporary.value ? '退出临时模式' : '开启临时模式' }}
+        </button>
       </div>
       <div v-if="app.lastError.value" class="error-banner" role="alert">
         <span class="error-banner-message">{{ app.lastError.value }}</span>
@@ -251,6 +255,7 @@ watch(app.pluginEnterSignal, () => {
 
     <SettingsPanel
       :error="app.settingsSaveError.value"
+      :temporary="app.temporary.value"
       :is-browser-mode="app.isBrowserMode.value"
       :open="app.isSettingsOpen.value"
       :recovery="app.recoveryStatus.value"

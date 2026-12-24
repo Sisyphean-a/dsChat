@@ -45,6 +45,8 @@ vi.mock('./composables/useChatApp', () => ({
     deleteConversation: vi.fn(),
     draftMessage: ref(''),
     environmentNotice: ref<string | null>(null),
+    temporary: ref(false),
+    canStartTemporary: ref(false),
     initialize,
     isBrowserMode: computed(() => false),
     isSavingSettings: ref(false),
@@ -209,6 +211,14 @@ describe('App', () => {
 
   afterEach(() => {
     delete window.utools
+  })
+
+  it('初始化遇到未预期错误仍保留设置和输入区，并展示真实错误', async () => {
+    initialize.mockRejectedValueOnce(new Error('宿主异常'))
+    const wrapper = mount(App)
+    await vi.waitFor(() => expect(wrapper.get('[role="alert"]').text()).toContain('宿主异常'))
+    expect(wrapper.get('[title="全局设置"]').isVisible()).toBe(true)
+    expect(wrapper.get('.chat-composer-stub').isVisible()).toBe(true)
   })
 
   it('dismisses the visible error banner', async () => {

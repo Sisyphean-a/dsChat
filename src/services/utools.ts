@@ -66,7 +66,8 @@ export async function saveSettings(settings: SettingsForm): Promise<void> {
   }
 
   if (normalizedSettings.utoolsUploadMode === 'all-data') {
-    await synchronizeChatData()
+    await synchronizeConversations()
+    await synchronizeSession()
     return
   }
 
@@ -76,12 +77,13 @@ export async function saveSettings(settings: SettingsForm): Promise<void> {
   }
 }
 
-export async function loadSession(): Promise<SessionDoc | null> {
+export async function loadSession(syncOnStartup = false): Promise<SessionDoc | null> {
   const localSession = (await loadLocalDoc(SESSION_DOC_ID)) as SessionDoc | null
   if (!(await shouldUseRemoteConversationStorage())) {
     return localSession
   }
 
+  if (syncOnStartup) return synchronizeSession(localSession)
   const remoteSession = (await loadRemoteDoc(SESSION_DOC_ID)) as SessionDoc | null
   return selectLatestSession(localSession, remoteSession)
 }
@@ -100,22 +102,43 @@ export async function saveSession(session: SessionDoc): Promise<SessionDoc> {
   return persistRemoteSessionDoc(localSaved)
 }
 
-export async function loadConversations(): Promise<ConversationDoc[]> {
-  const localDocs = (await loadAllLocalDocs(CONVERSATION_PREFIX)) as ConversationDoc[]
-  if (!(await shouldUseRemoteConversationStorage())) {
-    return sortConversations(localDocs)
+export async function loadConversations(options?: {
+  localOnly?: boolean
+  onIncomplete?: (error: unknown) => void
+}): Promise<ConversationDoc[]> {
+  let incomplete = false
+  const report = options?.onIncomplete
+  const localDocs = await loadAllLocalDocs<ConversationDoc>(CONVERSATION_PREFIX, report && (error => {
+    if (!incomplete) report(error)
+    incomplete = true
+  }))
+  // 不以残缺的列表参与合并；已读副本只用于展示。
+  if (!incomplete && !options?.localOnly) {
+    try {
+      if (await shouldUseRemoteConversationStorage()) {
+        return sortConversations(await synchronizeConversations(localDocs))
+      }
+    } catch (error) {
+      if (!report) throw error
+      report(error)
+    }
   }
-
-  return sortConversations(await synchronizeChatData(localDocs))
+  return sortConversations(localDocs)
 }
 
-export async function saveConversation(conversation: ConversationDoc): Promise<ConversationDoc> {
-  const localSaved = (await saveLocalDoc(conversation)) as ConversationDoc
-  if (!(await shouldUseRemoteConversationStorage())) {
-    return localSaved
+export async function saveConversation(
+  conversation: ConversationDoc,
+  onSyncFailure?: (error: unknown) => void,
+): Promise<ConversationDoc> {
+  const localSaved = await saveLocalDoc(conversation)
+  try {
+    if (await shouldUseRemoteConversationStorage()) return await persistRemoteConversationDoc(localSaved)
+  } catch (error) {
+    // 仅在正文已落盘且调用方会展示同步失败时，允许继续本机对话。
+    if (!onSyncFailure) throw error
+    onSyncFailure(error)
   }
-
-  return persistRemoteConversationDoc(localSaved)
+  return localSaved
 }
 
 export async function deleteConversation(conversation: ConversationDoc): Promise<void> {
@@ -199,7 +222,7 @@ function shouldUploadSettingsToUtools(mode: UtoolsUploadMode): boolean {
   return mode !== 'local-only'
 }
 
-async function synchronizeChatData(localConversations?: ConversationDoc[]): Promise<ConversationDoc[]> {
+async function synchronizeConversations(localConversations?: ConversationDoc[]): Promise<ConversationDoc[]> {
   const localDocs = localConversations ?? (await loadAllLocalDocs(CONVERSATION_PREFIX)) as ConversationDoc[]
   const remoteDocs = (await loadAllRemoteDocs(CONVERSATION_PREFIX)) as ConversationDoc[]
   const localById = new Map(localDocs.map((conversation) => [conversation.id, conversation]))
@@ -215,7 +238,11 @@ async function synchronizeChatData(localConversations?: ConversationDoc[]): Prom
     }
   }
 
-  const localSession = (await loadLocalDoc(SESSION_DOC_ID)) as SessionDoc | null
+  return merged
+}
+
+async function synchronizeSession(local?: SessionDoc | null): Promise<SessionDoc | null> {
+  const localSession = local === undefined ? await loadLocalDoc<SessionDoc>(SESSION_DOC_ID) : local
   const remoteSession = (await loadRemoteDoc(SESSION_DOC_ID)) as SessionDoc | null
   const latestSession = selectLatestSession(localSession, remoteSession)
   if (latestSession) {
@@ -229,7 +256,7 @@ async function synchronizeChatData(localConversations?: ConversationDoc[]): Prom
     await removeRemoteDoc(SESSION_DOC_ID)
   }
 
-  return merged
+  return latestSession
 }
 
 async function hydrateRemoteChatDataToLocal(): Promise<void> {

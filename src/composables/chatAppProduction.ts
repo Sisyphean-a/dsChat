@@ -13,6 +13,7 @@ import { createConversationTitleManager, type ChatAppConversationPersistenceActi
 import { createReplyLifecycle, type ReplyLifecycle } from './chatAppReplyLifecycle'
 
 interface ChatAppProductionOptions extends UsageObserver {
+  temporary: Ref<boolean>
   activeConversationId: Ref<string | null>
   conversationPersistence: ChatAppConversationPersistenceActions
   conversations: Ref<ConversationDoc[]>
@@ -62,7 +63,7 @@ export function createChatAppProduction(options: ChatAppProductionOptions): Repl
     messages: options.messages,
     messageMapping,
     notifyNewConversation(conversationId, firstMessageContent, settings, hasAttachments) {
-      titleManager.generate({ conversationId, firstMessageContent, hasAttachments, settings })
+      if (!options.temporary.value) titleManager.generate({ conversationId, firstMessageContent, hasAttachments, settings })
     },
     openSettings: options.openSettings,
     pendingAttachments: options.pendingAttachments,

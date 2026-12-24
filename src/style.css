@@ -209,7 +209,18 @@ pre {
 
 .environment-banner {
   background: #fdf6e3;
-  color: #b58900;
+  color: #795a00;
+  overflow-wrap: anywhere;
+}
+
+.environment-action {
+  margin-inline-start: 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 [data-theme='dark'] .environment-banner {

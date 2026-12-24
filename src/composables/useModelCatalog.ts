@@ -1,9 +1,10 @@
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { loadModelCatalog, refreshModelCatalog, type CatalogSource, type ModelCatalog } from '../services/modelCatalog'
 
 const DAY = 24 * 60 * 60 * 1000
 
 export function useModelCatalog(source: () => CatalogSource) {
+  const temporary = inject<Ref<boolean | undefined>>('temporaryMode', ref(false))
   const catalog = shallowRef<ModelCatalog | null>(null)
   const pending = ref(false)
   const error = ref('')
@@ -33,13 +34,13 @@ export function useModelCatalog(source: () => CatalogSource) {
     pending.value = true
     error.value = ''
     try {
-      if (!force) {
+      if (!force && !temporary.value) {
         const cached = await loadModelCatalog(snapshot)
         if (controller.signal.aborted) return
         catalog.value = cached
         if (cached && Date.now() - cached.fetchedAt < DAY) return
       }
-      const result = await refreshModelCatalog(snapshot, controller.signal)
+      const result = await refreshModelCatalog(snapshot, controller.signal, !temporary.value)
       if (!controller.signal.aborted) catalog.value = result
     } catch (cause) {
       if (!controller.signal.aborted) error.value = cause instanceof Error ? cause.message : '获取模型失败'

@@ -28,6 +28,7 @@ import type {
   ChatMessage,
   ConversationDoc,
   MessageAttachment,
+  SessionDoc,
   SettingsForm,
   ThinkingLevel,
 } from '../types/chat'
@@ -81,7 +82,20 @@ export function useChatApp() {
   const isSavingSettings = ref(false)
   const lastError = ref<string | null>(null)
   const settingsSaveError = ref<string | null>(null)
-  const environmentNotice = ref<string | null>(null)
+  const settingsIssue = ref('')
+  const historyIssue = ref('')
+  const sessionIssue = ref('')
+  const syncIssue = ref('')
+  const temporary = ref(false)
+  const writeIssue = ref('')
+  const pendingWrites = ref(0)
+  const environmentNotice = computed(() => temporary.value
+    ? '临时模式：对话和设置仅在当前窗口有效，不保存、不同步。'
+    : [settingsIssue.value, historyIssue.value, sessionIssue.value, syncIssue.value, writeIssue.value].filter(Boolean).join('；') || null)
+  let settingsReady = false
+  let historyReady = false
+  const readOnlyHistory = new Set<string>()
+  let sessionReadable = false
   const composerFocusPosition = ref<'start' | 'end'>('end')
   const initialized = ref(false)
   const isBrowserMode = computed(() => !hasUtools())
@@ -90,14 +104,16 @@ export function useChatApp() {
     httpAdapter: fetchHttpAdapter,
     providerAdapters: defaultProviderAdapterRegistry,
     onProviderUsage(provider, usage) {
-      void usageStore.recordProvider(provider, usage).catch(reportUsageError)
+      if (!temporary.value) void usageStore.recordProvider(provider, usage).catch(reportUsageError)
     },
-  }))
+  }), temporary)
   const canSendMessage = computed(() => {
     return Boolean(draftMessage.value.trim()) || pendingAttachments.value.length > 0
   })
   const preparing = ref(false)
   const locked = computed(() => preparing.value || isSending.value)
+  const canStartTemporary = computed(() => initialized.value && !temporary.value
+    && !pendingWrites.value && Boolean(settingsIssue.value || writeIssue.value))
   const canSearch = computed(() => canActiveSettingsSearchWeb(activeChatConfig.value, settings.value.toolSettings, settings.value.deepseek.apiKey))
   const webSearch = ref(canSearch.value)
   watch([
@@ -145,17 +161,35 @@ export function useChatApp() {
     getActiveConfigId: () => settings.value.activeConfigId,
     activeConversationId,
     conversations,
-    deleteConversationDoc,
+    async deleteConversationDoc(doc) {
+      if (!temporary.value) await deleteConversationDoc(doc)
+    },
     messages,
-    saveConversation,
-    saveSession,
+    saveConversation: async doc => {
+      // 临时对话只合并到当前实例的会话列表，不经过本地或远端文档服务。
+      if (temporary.value) return doc
+      if (!settingsReady || readOnlyHistory.has(doc.id)) throw new Error('历史记录只读，无法保存对话。')
+      pendingWrites.value++
+      try {
+        return await saveConversation(doc, error => {
+          syncIssue.value = `有对话已保存到本机，但同步失败：${getErrorMessage(error, '存储不可用')}`
+        })
+      } catch (error) {
+        writeIssue.value = '对话未能保存，请检查存储或开启临时模式。'
+        throw error
+      } finally {
+        pendingWrites.value--
+      }
+    },
+    saveSession: saveResumeRecord,
   })
   const replyLifecycle = createChatAppProduction({
+    temporary,
     onProviderUsage(provider, usage) {
-      void usageStore.recordProvider(provider, usage).catch(reportUsageError)
+      if (!temporary.value) void usageStore.recordProvider(provider, usage).catch(reportUsageError)
     },
     onToolCall(name) {
-      void usageStore.recordTool(name).catch(reportUsageError)
+      if (!temporary.value) void usageStore.recordTool(name).catch(reportUsageError)
     },
     activeConversationId,
     conversationPersistence,
@@ -191,7 +225,7 @@ export function useChatApp() {
     async onOut() {
       quick.close()
       await replyLifecycle.interrupt(INTERRUPTED_RESPONSE_MESSAGE)
-      await saveSession({
+      await saveResumeRecord({
         _id: SESSION_DOC_ID,
         type: 'session',
         currentConversationId: activeConversationId.value,
@@ -202,33 +236,72 @@ export function useChatApp() {
 
   async function initialize(): Promise<void> {
     await usageStore.initialize().catch(reportUsageError)
-    settings.value = await loadSettings()
     try {
-      syncQuickFeatures(settings.value.quickEntries.utools)
+      settings.value = await loadSettings()
+      settingsReady = true
     } catch (error) {
-      lastError.value = getErrorMessage(error, '同步 uTools 快捷入口失败。')
+      settingsIssue.value = `设置读取失败，暂停正式对话和设置保存：${getErrorMessage(error, '存储不可用')}`
+    }
+    if (settingsReady) {
+      try {
+        syncQuickFeatures(settings.value.quickEntries.utools)
+      } catch (error) {
+        lastError.value = getErrorMessage(error, '同步 uTools 快捷入口失败。')
+      }
     }
     await quick.initialize()
     applyAppearance({
       fontSize: settings.value.fontSize,
       theme: settings.value.theme,
     })
-    conversations.value = await loadConversations()
-    void scanHistory().catch(() => {})
-    messages.value = []
-    pendingAttachments.value = []
-    isSending.value = false
+    try {
+      conversations.value = await loadConversations({
+        localOnly: !settingsReady,
+        onIncomplete(error) {
+          historyIssue.value = `历史不完整，已读记录仅供查看：${getErrorMessage(error, '加载失败')}`
+        },
+      })
+      historyReady = !historyIssue.value
+      if (!historyReady) {
+        for (const conversation of conversations.value) readOnlyHistory.add(conversation.id)
+      }
+    } catch (error) {
+      historyIssue.value = `历史对话暂不可用：${getErrorMessage(error, '读取失败')}`
+    }
+    if (settingsReady && historyReady) void scanHistory()
 
     if (isBrowserMode.value) {
-      // environmentNotice.value = '当前为浏览器预览模式：使用浏览器本地存储保存设置与对话，不接入 uTools 数据库。'
-      initialized.value = true
-      return
+      sessionReadable = settingsReady && historyReady
+    } else {
+      try {
+        hostLifecycle.register()
+      } catch (error) {
+        lastError.value = getErrorMessage(error, '注册 uTools 事件失败。')
+      }
+      await restoreSession(true)
     }
-
-    hostLifecycle.register()
-    await restoreSession()
     initialized.value = true
     await hostLifecycle.flushPendingEnter()
+  }
+
+  function changeTemporaryMode(): void {
+    if (locked.value || isSavingSettings.value || quick.busy || isSettingsOpen.value) return
+    if (temporary.value) {
+      if (window.confirm('退出临时模式将清除本次临时对话和设置，并重新加载插件。确定退出？')) {
+        window.location.reload()
+      }
+      return
+    }
+    if (!canStartTemporary.value || recoveryStatus.value.scanning) return
+    if (!window.confirm('开启临时模式将切到空白对话，保留当前草稿和待发送附件。原历史不会带入，未保存的消息请先复制。临时内容不会保存或同步，关闭或重载后丢失。继续？')) return
+    temporary.value = true
+    quick.close()
+    conversations.value = []
+    const attachments = pendingAttachments.value
+    startFreshConversation()
+    pendingAttachments.value = attachments
+    recoveryStatus.value = { ...EMPTY_RECOVERY_STATE }
+    settingsSaveError.value = null
   }
 
   async function sendMessage(): Promise<void> {
@@ -256,6 +329,10 @@ export function useChatApp() {
   async function runReply(run: () => Promise<void>) {
     if (locked.value) return
     try {
+      if (!temporary.value && (!settingsReady || (activeConversationId.value && readOnlyHistory.has(activeConversationId.value)))) {
+        lastError.value = settingsReady ? '当前历史只读，请新建对话。草稿已保留。' : '设置未读取，正式对话暂不可发送，草稿已保留。'
+        return
+      }
       if (!getSendSettingsError(requestSettings.value) && !confirmDestination()) return
       preparing.value = true
       await run()
@@ -356,15 +433,47 @@ export function useChatApp() {
   }
 
   async function deleteConversation(id: string): Promise<void> {
+    if (!temporary.value && (!settingsReady || readOnlyHistory.has(id))) {
+      lastError.value = '历史记录只读，暂不能删除对话。'
+      return
+    }
     if (isSending.value && activeConversationId.value === id) {
       await replyLifecycle.stop()
     }
 
-    await conversationPersistence.deleteConversation(id)
+    try {
+      await conversationPersistence.deleteConversation(id)
+    } catch (error) {
+      lastError.value = getErrorMessage(error, '删除对话失败。')
+    }
   }
 
-  async function restoreSession(): Promise<void> {
-    const session = await loadSession()
+  // 恢复指针不是会话正文。读取失败时禁止覆盖，写入失败不否定已保存的正文。
+  async function saveResumeRecord(session: SessionDoc): Promise<void> {
+    if (temporary.value || !sessionReadable) return
+    try {
+      await saveSession(session)
+      sessionIssue.value = ''
+    } catch (error) {
+      sessionIssue.value = `无法记录上次会话：${getErrorMessage(error, '保存失败')}`
+    }
+  }
+
+  async function restoreSession(syncOnStartup = false): Promise<void> {
+    if (temporary.value || !settingsReady || !historyReady || isBrowserMode.value) return
+    try {
+      const session = await loadSession(syncOnStartup)
+      if (temporary.value) return
+      sessionReadable = true
+      sessionIssue.value = ''
+      await applySession(session)
+    } catch (error) {
+      sessionReadable = false
+      sessionIssue.value = `无法恢复上次会话：${getErrorMessage(error, '读取失败')}`
+    }
+  }
+
+  async function applySession(session: SessionDoc | null): Promise<void> {
     if (!session) {
       return
     }
@@ -407,7 +516,7 @@ export function useChatApp() {
     const restored = finalizeStreamingMessages(conversation.messages, INTERRUPTED_RESPONSE_MESSAGE)
     messages.value = cloneMessages(restored.messages)
 
-    if (!restored.changed) {
+    if (!restored.changed || !settingsReady || readOnlyHistory.has(conversation.id)) {
       return
     }
 
@@ -440,7 +549,7 @@ export function useChatApp() {
   }
 
   async function recoverHistory(): Promise<void> {
-    if (!hasUtools() || recoveryStatus.value.scanning) return
+    if (temporary.value || !settingsReady || !historyReady || !hasUtools() || recoveryStatus.value.scanning) return
     // 扫描失败后的重试只重新检查，不代替用户确认导入。
     if (!recoveryStatus.value.availableConversations) return scanHistory()
     recoveryStatus.value = { ...recoveryStatus.value, scanning: true, error: null }
@@ -473,7 +582,17 @@ export function useChatApp() {
   }
 
   async function persistSettings(next: SettingsForm): Promise<void> {
-    await saveSettingsDoc(next)
+    if (temporary.value) return
+    if (!settingsReady) throw new Error('原设置未读取，已阻止覆盖。请检查存储后重新打开。')
+    pendingWrites.value++
+    try {
+      await saveSettingsDoc(next)
+    } catch (error) {
+      writeIssue.value = '设置保存未完成，请检查存储或开启临时模式。'
+      throw error
+    } finally {
+      pendingWrites.value--
+    }
     syncQuickFeatures(next.quickEntries.utools)
   }
 
@@ -511,6 +630,9 @@ export function useChatApp() {
     addPendingImages,
     applySettingsEdit: settingsActions.applySettingsEdit,
     canSendMessage,
+    canStartTemporary,
+    changeTemporaryMode,
+    temporary,
     clearLastError,
     closeSettings: settingsActions.closeSettings,
     composerFocusPosition,

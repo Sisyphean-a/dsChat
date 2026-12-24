@@ -8,8 +8,8 @@ export async function loadLocalDoc<T extends BaseDoc>(id: string): Promise<T | n
   return doc ? cloneSerializable(doc as T) : null
 }
 
-export async function loadAllLocalDocs<T extends BaseDoc>(prefix: string): Promise<T[]> {
-  const docs = listLocalDocs(prefix)
+export async function loadAllLocalDocs<T extends BaseDoc>(prefix: string, onReadError?: (error: unknown) => void): Promise<T[]> {
+  const docs = listLocalDocs(prefix, onReadError)
   return docs.map((doc) => cloneSerializable(doc as T))
 }
 
@@ -43,7 +43,7 @@ function pluginDocuments(): Window['dsChatDocuments'] {
   return window.dsChatDocuments
 }
 
-function listLocalDocs(prefix: string): BaseDoc[] {
+function listLocalDocs(prefix: string, onReadError?: (error: unknown) => void): BaseDoc[] {
   const files = pluginDocuments()
   if (!files && !hasWindowLocalStorage()) {
     return [...memoryStore.values()].filter((doc) => doc._id.startsWith(prefix))
@@ -56,7 +56,18 @@ function listLocalDocs(prefix: string): BaseDoc[] {
     const key = storage.key(index)
     if (key?.startsWith(createLocalDocKey(prefix))) ids.add(key.slice(LOCAL_DOC_KEY_PREFIX.length))
   }
-  return [...ids].map(readLocalDoc).filter((doc): doc is BaseDoc => doc !== null)
+  const docs: BaseDoc[] = []
+  for (const id of ids) {
+    try {
+      const doc = readLocalDoc(id)
+      if (doc) docs.push(doc)
+    } catch (error) {
+      // 仅允许显式接收错误的列表展示方继续读取；同步和迁移仍严格失败。
+      if (!onReadError) throw error
+      onReadError(error)
+    }
+  }
+  return docs
 }
 
 function readLocalDoc(id: string): BaseDoc | null {

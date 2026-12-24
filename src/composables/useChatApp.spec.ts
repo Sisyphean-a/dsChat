@@ -16,7 +16,10 @@ vi.mock('../services/utools', () => ({
   saveSettings: vi.fn(),
 }))
 
-import { hasUtools, loadConversations, loadRemoteConversations, loadSession, loadSettings, saveConversation } from '../services/utools'
+import {
+  deleteConversation, hasUtools, loadConversations, loadRemoteConversations, loadSession, loadSettings,
+  saveConversation, saveSession, saveSettings,
+} from '../services/utools'
 import { useChatApp } from './useChatApp'
 
 function createTestDocuments(): NonNullable<Window['dsChatDocuments']> {
@@ -115,6 +118,141 @@ describe('useChatApp', () => {
     await reopened.initialize()
     expect(reopened.usageStatistics.value?.deepseek).toEqual(app.usageStatistics.value?.deepseek)
     expect(reopened.usageStatistics.value?.tools).toEqual({ deepseek_search: 1 })
+  })
+
+  it('正常启动不提供临时模式，正式写入失败后不自动重发或切换', async () => {
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('window', { confirm })
+    const fetch = vi.fn(async () => answer('回复'))
+    vi.stubGlobal('fetch', fetch)
+    const app = useChatApp()
+    await app.initialize()
+    expect(app.canStartTemporary.value).toBe(false)
+    app.changeTemporaryMode()
+    expect(confirm).not.toHaveBeenCalled()
+    vi.mocked(saveConversation).mockRejectedValueOnce(new Error('磁盘已满'))
+    app.draftMessage.value = '首次发送'
+    await app.sendMessage()
+    expect(app.canStartTemporary.value).toBe(true)
+    expect(app.temporary.value).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+    app.changeTemporaryMode()
+    expect(app.temporary.value).toBe(true)
+    expect(app.messages.value).toEqual([])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('确认后仅在内存应用配置和多轮对话，重入不恢复旧记录，退出须确认重载', async () => {
+    const confirm = vi.fn(() => true).mockReturnValueOnce(false)
+    const reload = vi.fn()
+    const files = createTestDocuments()
+    let enter!: (payload: PluginEnterPayload) => Promise<void>
+    let out!: () => Promise<void>
+    vi.stubGlobal('window', { confirm, location: { reload }, dsChatDocuments: files, utools: {
+      onPluginEnter: (callback: typeof enter) => { enter = callback },
+      onPluginOut: (callback: typeof out) => { out = callback },
+    } })
+    vi.mocked(hasUtools).mockReturnValue(true)
+    vi.mocked(loadSettings).mockRejectedValueOnce(new Error('读取失败'))
+    vi.mocked(loadConversations).mockResolvedValueOnce([{
+      _id: 'conversation/old', id: 'old', type: 'conversation', configId: 'deepseek',
+      title: '旧记录', messages: [], createdAt: 1, updatedAt: 1,
+    }])
+    vi.stubGlobal('fetch', vi.fn(async () => answer('临时回复')))
+    const app = useChatApp()
+    await app.initialize()
+    app.draftMessage.value = '保留草稿'
+    app.changeTemporaryMode()
+    expect(app.temporary.value).toBe(false)
+    expect(app.conversations.value[0]?.id).toBe('old')
+    app.changeTemporaryMode()
+    expect(app.conversations.value).toEqual([])
+    expect(app.draftMessage.value).toBe('保留草稿')
+    app.settings.value.deepseek.apiKey = 'temporary-key'
+    await app.saveSettings()
+    await app.quick.toggleDefault()
+    await app.sendMessage()
+    await out()
+    await enter({ code: 'ds-chat', type: 'text', payload: '' })
+    app.draftMessage.value = '继续'
+    await app.sendMessage()
+    expect(app.messages.value.map(message => message.content)).toEqual(['保留草稿', '临时回复', '继续', '临时回复'])
+    const id = app.activeConversationId.value!
+    app.startFreshConversation()
+    app.selectConversation(id)
+    expect(app.messages.value).toHaveLength(4)
+    await app.deleteConversation(id)
+    expect(app.conversations.value).toEqual([])
+    await app.recoverHistory()
+    for (const operation of [saveSettings, saveConversation, deleteConversation, saveSession, loadSession, loadRemoteConversations]) {
+      expect(operation).not.toHaveBeenCalled()
+    }
+    expect(files.list()).toEqual([])
+    confirm.mockReturnValueOnce(false)
+    app.changeTemporaryMode()
+    expect(reload).not.toHaveBeenCalled()
+    app.changeTemporaryMode()
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('设置不可读时仍可查看本地历史，禁止默认配置覆盖原设置或发送草稿', async () => {
+    vi.mocked(loadSettings).mockRejectedValueOnce(new Error('设置文件损坏'))
+    vi.mocked(loadConversations).mockResolvedValueOnce([{
+      _id: 'conversation/old', id: 'old', type: 'conversation', configId: 'deepseek',
+      title: '旧记录', messages: [], createdAt: 1, updatedAt: 1,
+    }])
+    const app = useChatApp()
+    await app.initialize()
+    expect(app.environmentNotice.value).toContain('设置文件损坏')
+    expect(app.conversations.value[0]?.title).toBe('旧记录')
+    app.openSettings()
+    await app.saveSettings()
+    expect(app.settingsSaveError.value).toContain('阻止覆盖')
+    expect(saveSettings).not.toHaveBeenCalled()
+    app.draftMessage.value = '保留草稿'
+    await app.sendMessage()
+    expect(app.draftMessage.value).toBe('保留草稿')
+    expect(saveConversation).not.toHaveBeenCalled()
+  })
+
+  it.each(['历史读取', '恢复记录读取', '恢复记录写入'])('%s失败不阻断新对话，也不覆盖未读的恢复记录', async failure => {
+    vi.stubGlobal('window', { dsChatDocuments: createTestDocuments(), utools: {} })
+    vi.mocked(hasUtools).mockReturnValue(true)
+    const error = new Error(`${failure}失败`)
+    if (failure === '历史读取') vi.mocked(loadConversations).mockRejectedValueOnce(error)
+    if (failure === '恢复记录读取') vi.mocked(loadSession).mockRejectedValueOnce(error)
+    if (failure === '恢复记录写入') vi.mocked(saveSession).mockRejectedValue(error)
+    vi.stubGlobal('fetch', vi.fn(async () => answer('收到')))
+    const app = useChatApp()
+    try {
+      await app.initialize()
+      app.draftMessage.value = '继续提问'
+      await app.sendMessage()
+      expect(app.messages.value.at(-1)).toMatchObject({ content: '收到', status: 'done' })
+      expect(app.environmentNotice.value).toContain(error.message)
+      if (failure !== '恢复记录写入') expect(saveSession).not.toHaveBeenCalled()
+      if (failure === '历史读取') expect(loadRemoteConversations).not.toHaveBeenCalled()
+    } finally {
+      vi.mocked(saveSession).mockReset()
+    }
+  })
+
+  it('快捷模型损坏时保留划词，不自动改投其他模型或覆盖偏好', async () => {
+    const files = createTestDocuments()
+    files.write('quick-models', '损坏')
+    vi.stubGlobal('window', { dsChatDocuments: files, utools: {} })
+    const fetch = vi.fn(async () => answer('结果'))
+    vi.stubGlobal('fetch', fetch)
+    const app = useChatApp()
+    await app.initialize()
+    app.quick.open('quick-translate', 'Hello')
+    expect(app.quick.error).toContain('快捷模型读取失败')
+    expect(app.quick.input).toBe('Hello')
+    expect(fetch).not.toHaveBeenCalled()
+    await app.quick.toggleDefault()
+    expect(files.read('quick-models')).toBe('损坏')
+    await app.quick.run()
+    expect(app.quick.output).toBe('结果')
   })
 
   it('扫描失败后重试只检查，确认恢复后才写入本地', async () => {

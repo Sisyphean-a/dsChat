@@ -177,6 +177,53 @@ describe('utools storage routing', () => {
     expect(remote.docs.has('session/runtime')).toBe(true)
   })
 
+  it('本机保存成功后独立报告云端失败，本机写失败则仍拒绝保存', async () => {
+    const remote = installMockUtools()
+    await saveSettings({ ...buildDefaultSettings(), utoolsUploadMode: 'all-data' })
+    const onSyncFailure = vi.fn()
+    const doc = createConversation('local', '本机可用')
+    remote.promises.put.mockRejectedValueOnce(new Error('云端不可用'))
+    await expect(saveConversation(doc, onSyncFailure)).resolves.toMatchObject(doc)
+    expect(onSyncFailure.mock.calls[0]?.[0].message).toBe('云端不可用')
+    expect((await loadConversations({ localOnly: true }))[0]).toMatchObject(doc)
+    vi.spyOn(window.dsChatDocuments!, 'write').mockImplementationOnce(() => { throw new Error('本机只读') })
+    await expect(saveConversation(doc, onSyncFailure)).rejects.toThrow('本机只读')
+    expect(onSyncFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it('单条坏记录不遮住可读历史，残缺列表不能用于同步或切换上传模式时清理远端', async () => {
+    const remote = installMockUtools()
+    const settings = buildDefaultSettings()
+    await saveSettings({ ...settings, utoolsUploadMode: 'all-data' })
+    await saveConversation(createConversation('good', '可读'))
+    await saveConversation(createConversation('bad', '保留云端'))
+    window.dsChatDocuments!.write('conversation/bad', '损坏')
+    remote.promises.allDocs.mockClear()
+    const onIncomplete = vi.fn()
+    const docs = await loadConversations({ onIncomplete })
+    expect(docs.map(item => item.id)).toEqual(['good'])
+    expect(onIncomplete.mock.calls[0]?.[0].message).toContain('conversation/bad')
+    expect(remote.promises.allDocs).not.toHaveBeenCalled()
+    await expect(saveSettings({ ...settings, utoolsUploadMode: 'local-only' })).rejects.toThrow('conversation/bad')
+    expect(remote.docs.has('conversation/bad')).toBe(true)
+    expect(window.dsChatDocuments!.read('conversation/bad')).toBe('损坏')
+  })
+
+  it('全量同步中恢复记录损坏不阻断历史加载，设置不可读时能单独读取本地副本', async () => {
+    const remote = installMockUtools()
+    await saveSettings({ ...buildDefaultSettings(), utoolsUploadMode: 'all-data' })
+    const old = createConversation('old', '本地历史')
+    await saveConversation(old)
+    window.dsChatDocuments!.write('session/runtime', '损坏')
+    expect((await loadConversations()).map(item => item.id)).toEqual(['old'])
+    await expect(loadSession(true)).rejects.toThrow('session/runtime')
+    remote.promises.allDocs.mockClear()
+    window.dsChatDocuments!.write('settings/config', '损坏')
+    await expect(loadSettings()).rejects.toThrow('损坏')
+    expect((await loadConversations({ localOnly: true })).map(item => item.id)).toEqual(['old'])
+    expect(remote.promises.allDocs).not.toHaveBeenCalled()
+  })
+
   it('keeps the newer remote session when enabling all-data sync', async () => {
     const remote = installMockUtools([{
       ...createSession('remote-current'),

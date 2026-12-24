@@ -16,7 +16,7 @@ interface ChatAppConversationPersistenceOptions {
   deleteConversationDoc: (conversation: ConversationDoc) => Promise<void>
   messages: Ref<ChatMessage[]>
   saveConversation: (conversation: ConversationDoc) => Promise<ConversationDoc>
-  saveSession: (session: SessionDoc) => Promise<SessionDoc>
+  saveSession: (session: SessionDoc) => Promise<void | SessionDoc>
 }
 
 export interface ChatAppConversationPersistenceActions {

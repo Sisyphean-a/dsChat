@@ -36,14 +36,14 @@ export async function loadModelCatalog(source: CatalogSource): Promise<ModelCata
   return parseCachedCatalog(doc, prepared.fingerprint)
 }
 
-export async function refreshModelCatalog(source: CatalogSource, signal: AbortSignal): Promise<ModelCatalog> {
+export async function refreshModelCatalog(source: CatalogSource, signal: AbortSignal, cache = true): Promise<ModelCatalog> {
   const prepared = await requireSource(source)
   signal.throwIfAborted()
   const ids = await fetchCatalogIds(prepared, signal)
   signal.throwIfAborted()
 
   const fetchedAt = Date.now()
-  await saveLocalDoc<ModelCatalogDoc>({
+  if (cache) await saveLocalDoc<ModelCatalogDoc>({
     _id: createCatalogDocId(prepared.configId),
     type: 'model-catalog',
     fingerprint: prepared.fingerprint,

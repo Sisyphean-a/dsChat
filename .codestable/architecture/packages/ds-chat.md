@@ -51,10 +51,12 @@ src/
 
 `ChatMessage` 是展示和持久化的统一消息；它可带附件、推理内容、流式状态、工具轨迹和过程时间线。`ConversationDoc` 保存消息、标题、创建/更新时间和当时的 Provider 配置 ID。`chatAppConversationPersistence.ts` 对每个会话串行写入，避免回复结束、标题生成和删除之间的覆盖。
 
-`services/utools.ts` 始终先保存本地副本：
+正常模式由 `services/utools.ts` 先保存本地副本。[临时模式](../../requirements/CONTEXT.md#会话与持久化)由 `useChatApp.ts` 隔离到当前实例的会话列表，跳过持久化、用量记录、自动标题、模型目录缓存和宿主快捷入口同步，不改变原上传策略。
 
 - 浏览器预览只读写 `localStorage`。uTools 中 `services/localDocStorage.ts` 经 `preload/preload.js` 按 ID 原子替换文档；`dsChatDocuments` 未注入时明确报错，不改用页面存储。uTools 7.8 使用 `getPath('userData')/ds-chat-local/documents/`；支持 `getPluginLocalDataPath()` 时优先使用其已有的 `documents/`，尚未建立时沿用仍可定位的旧文档目录，否则新建插件专属目录。两套目录不合并，不因读写失败切库。
 - 文件缺失时才迁移仍可读的 `dsChat/doc/` 旧记录，回读一致后移除旧键；文件读写错误不可当作空库。
+- `useChatApp.ts` 分开处理设置、历史和上次会话恢复记录，错误在主界面内提示。设置未读时只展示可读的本地历史，阻止配置覆盖、正式对话写入和历史导入；快捷模型偏好未读时不自动执行划词任务，允许手动确认模型后运行。
+- 只有历史展示可通过 `loadConversations` 的 `onIncomplete` 接收不完整结果，已读历史仅供查看，不据此恢复、同步或清理；设置正常时可另开新对话。上传模式切换仍须完整读取。正式消息须先保存在本机；其后云同步或恢复记录失败单独提示，不阻止请求。未读到恢复记录时不覆盖它。
 - uTools 的 `local-only` 不上传任何内容；`settings-only` 只同步设置；`all-data` 同步设置、会话和恢复用 session。
 - 设置本地缺失时才从远端恢复并回写本地；切出 `all-data` 时清理远端会话和 session。
 

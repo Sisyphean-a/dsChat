@@ -15,6 +15,7 @@ import type { SettingsEdit } from '../types/settingsPanel'
 
 const props = defineProps<{
   isBrowserMode: boolean
+  temporary?: boolean
   saving: boolean
   settings: SettingsForm
 }>()
@@ -87,7 +88,7 @@ const uploadModePickerOptions = computed<ModelConfigOption[]>(() => {
             </button>
           </div>
         </div>
-        <div class="preference-row">
+        <div v-if="!props.temporary" class="preference-row">
           <span class="preference-icon"><PhDatabase :size="20" /></span>
           <div>
             <strong>数据同步</strong>

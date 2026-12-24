@@ -39,6 +39,14 @@ afterEach(async () => {
 })
 
 describe('modelCatalog', () => {
+  it('临时模式可请求模型列表但不写入本地缓存', async () => {
+    const source = createSource()
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [{ id: 'temporary' }] }))
+    const catalog = await refreshModelCatalog(source, new AbortController().signal, false)
+    expect(catalog.ids).toEqual(['temporary'])
+    expect(await loadModelCatalog(source)).toBeNull()
+  })
+
   it('requests GET /models with bearer auth and preserves unique original IDs', async () => {
     const source = createSource({
       baseUrl: ' https://api.example.com/v1/ ',

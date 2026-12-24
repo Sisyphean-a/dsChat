@@ -21,7 +21,7 @@ function translationMaterial(input: string): string {
   return words === token ? input : words
 }
 
-export function useQuickTask(settings: Ref<SettingsForm>, stream: ProviderStream) {
+export function useQuickTask(settings: Ref<SettingsForm>, stream: ProviderStream, temporary: Ref<boolean>) {
   const active = ref(false)
   const task = ref<Task>('quick-translate')
   const input = ref('')
@@ -48,20 +48,32 @@ export function useQuickTask(settings: Ref<SettingsForm>, stream: ProviderStream
   const current = computed(() => getActiveProviderSettings(choice.value ? withModel(settings.value, choice.value) : settings.value))
   const pinned = computed(() => defaults.value.choices[task.value])
   let controller: AbortController | undefined
+  let preferencesError = ''
 
   async function initialize() {
     try {
       defaults.value = await loadLocalDoc<Preferences>('quick-models') ?? defaults.value
+      preferencesError = ''
     } catch (cause) {
-      error.value = getErrorMessage(cause, '读取快捷模型失败。')
+      preferencesError = `快捷模型读取失败，请确认模型后手动执行：${getErrorMessage(cause, '存储不可用')}`
+      error.value = preferencesError
     }
   }
 
   async function toggleDefault() {
+    if (preferencesError && !temporary.value) {
+      error.value = preferencesError
+      return
+    }
     const choices = { ...defaults.value.choices }
     const { model, configId } = current.value
     if (pinned.value?.model === model && pinned.value.configId === configId) delete choices[task.value]
     else choices[task.value] = { configId, model }
+    if (temporary.value) {
+      preferencesError = ''
+      defaults.value = { _id: defaults.value._id, choices }
+      return
+    }
     try {
       defaults.value = await saveLocalDoc({ _id: defaults.value._id, choices })
     } catch (cause) {
@@ -87,6 +99,10 @@ export function useQuickTask(settings: Ref<SettingsForm>, stream: ProviderStream
     task.value = next
     const preferred = pinned.value
     choice.value = undefined
+    if (preferencesError) {
+      error.value = preferencesError
+      return
+    }
     if (!preferred) return
     if (!modelGroups(settings.value).some(group => group.configId === preferred.configId && group.models.includes(preferred.model))) {
       error.value = '原快捷模型已不可用，请重新选择后执行。'

@@ -6,7 +6,7 @@ import { tasks, type Task } from '../constants/quickTasks'
 import type { useQuickTask } from '../composables/useQuickTask'
 import type { modelGroups } from '../composables/modelSelection'
 
-const props = defineProps<{ quick: ReturnType<typeof useQuickTask>; groups: ReturnType<typeof modelGroups>; transferring: boolean }>()
+const props = defineProps<{ temporary?: boolean; quick: ReturnType<typeof useQuickTask>; groups: ReturnType<typeof modelGroups>; transferring: boolean }>()
 const emit = defineEmits<{ transfer: []; manage: [] }>()
 const copyStatus = ref('')
 watch(() => props.quick.output, () => { copyStatus.value = '' })
@@ -24,6 +24,7 @@ async function copy() {
   <main class="quick" @keydown.esc="quick.close()" @keydown.ctrl.enter.prevent="quick.run()">
     <header>
       <button :disabled="transferring" @click="quick.close()">‹ 返回对话</button>
+      <small v-if="props.temporary">临时模式</small>
       <select :value="quick.task" :disabled="quick.busy" aria-label="快捷任务" @change="quick.selectTask(($event.target as HTMLSelectElement).value as Task)">
         <option v-for="(name, key) in tasks" :key="key" :value="key">{{ name }}</option>
       </select>

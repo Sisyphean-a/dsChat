@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { useModalFocus } from '../composables/useModalFocus'
 import SettingsConversationSection from './SettingsConversationSection.vue'
 import SettingsGeneralSection from './SettingsGeneralSection.vue'
@@ -14,6 +14,7 @@ import type { SettingsEdit, SettingsSectionId } from '../types/settingsPanel'
 const props = defineProps<{
   error?: string | null
   isBrowserMode: boolean
+  temporary?: boolean
   open: boolean
   recovery?: ConversationRecoveryState | null
   saving: boolean
@@ -29,6 +30,7 @@ const emit = defineEmits<{
   save: []
 }>()
 
+provide('temporaryMode', computed(() => props.temporary))
 const activeSection = ref<SettingsSectionId>('general')
 const closeButtonRef = ref<HTMLButtonElement | null>(null)
 const dialogRef = ref<HTMLElement | null>(null)
@@ -100,7 +102,7 @@ const { handleModalKeydown } = useModalFocus({
           <div class="settings-header-actions">
             <button ref="closeButtonRef" class="ghost-action" type="button" @click="emit('close')">关闭</button>
             <button class="primary-action" type="button" :disabled="props.saving" @click="emit('save')">
-              {{ props.saving ? '保存中' : '保存' }}
+              {{ props.temporary ? '本次应用' : props.saving ? '保存中' : '保存' }}
             </button>
           </div>
         </header>
@@ -125,7 +127,11 @@ const { handleModalKeydown } = useModalFocus({
                 </span>
               </button>
             </nav>
-            <div class="settings-sidebar-note">
+            <div v-if="props.temporary" class="settings-sidebar-note">
+              <strong>临时模式</strong>
+              <span>更改仅在当前窗口有效，不保存或同步。</span>
+            </div>
+            <div v-else class="settings-sidebar-note">
               <strong>先预览，再保存</strong>
               <span>主题和字号会立即预览，其他更改会在保存后写入本地。</span>
             </div>
@@ -135,6 +141,7 @@ const { handleModalKeydown } = useModalFocus({
             <SettingsGeneralSection
               v-if="activeSection === 'general'"
               :is-browser-mode="props.isBrowserMode"
+              :temporary="props.temporary"
               :saving="props.saving"
               :settings="props.settings"
               @edit="emit('edit', $event)"
